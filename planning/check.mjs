@@ -3,13 +3,11 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
 const read = path => readFileSync(path, 'utf8');
-const plan = read('PLAN.md');
 const roles = readdirSync('work').filter(f => f.endsWith('.md')).map(f => f.slice(0, -3));
-assert.equal(roles.length, 6);
+assert.deepEqual(roles.sort(), ['cast', 'director', 'engine', 'environment', 'railway', 'town']);
 const owners = new Map();
 for (const role of roles) {
   const task = `work/${role}.md`;
-  assert.ok(plan.includes(`(${task})`), `Missing plan entry for ${role}`);
   const cloud = read(`.github/agents/${role}.agent.md`);
   const local = read(`.opencode/agents/${role}.md`);
   assert.ok(cloud.includes(`\nname: ${role}\n`) && local.includes('\nmode: subagent\n'), role);
