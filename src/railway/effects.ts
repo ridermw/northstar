@@ -153,7 +153,7 @@ function scattering(root: THREE.Group, camera: THREE.Camera, seed: number) {
 export function buildEffects(root: THREE.Group, engine: THREE.Group, camera: THREE.Camera, seed: number) {
   const spill = headlight(root, engine), beam = scattering(root, camera, seed)
   const frequency = 10, count = 132
-  const steam = billboards(root, camera, count * 2 + 1, vaporAtlas(seed), false)
+  const steam = billboards(root, camera, count * 2, vaporAtlas(seed), false)
   const tone = new THREE.Color(), silver = new THREE.Color(0xc1c7ce), cold = new THREE.Color(0x8999b1)
   const sight = new THREE.Vector3(), offset = new THREE.Vector3()
   function opacityScale(point: THREE.Vector3, age: number) {
@@ -166,8 +166,8 @@ export function buildEffects(root: THREE.Group, engine: THREE.Group, camera: THR
   }
   return (seconds: number) => {
     const time = seconds % PERIOD
-    const { position: mouth, forward } = trainPose(time)
-    const dim = Math.exp(-((mouth.x / 53) ** 4 + ((mouth.z + 260) / 35) ** 2))
+    const { position } = trainPose(time)
+    const dim = Math.exp(-((position.x / 53) ** 4 + ((position.z + 260) / 35) ** 2))
     spill(time, dim)
     beam(time, dim)
     sight.set(0, 0, -1).applyQuaternion(camera.quaternion)
@@ -222,10 +222,6 @@ export function buildEffects(root: THREE.Group, engine: THREE.Group, camera: THR
       tone.multiplyScalar(0.96 + 0.44 * lift)
       steam.set(i * 2 + 1, p, radius * 0.67, radius * 0.58, -a, tone, alpha * 0.54 * opacityScale(p, age), born + 2)
     }
-    mouth.addScaledVector(forward, STACK_X)
-    mouth.y += STACK_Y + 0.3
-    tone.copy(cold).lerp(silver, 0.77)
-    steam.set(count * 2, mouth, 0.66, 0.61, 0, tone, 0.63 * opacityScale(mouth, 0), 0)
     steam.flush()
   }
 }

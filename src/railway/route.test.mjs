@@ -74,7 +74,7 @@ test('locomotive, rods, exhaust and light are reproduced on seek, wrap and teard
   assert.equal(scene.children.length, 0)
 })
 
-test('the plume and lamp stay attached while rail highlights follow the bends', () => {
+test('puffs originate at the moving stack and rail highlights follow the bends', () => {
   const scene = new Scene()
   const part = createRailway({ scene, camera: new PerspectiveCamera(), seed: 1225, clock: { time: 0 } })
   const engine = scene.getObjectByName('Locomotive')
@@ -87,9 +87,11 @@ test('the plume and lamp stay attached while rail highlights follow the bends', 
   for (const t of [0, 5, 10, 15, 41.53, 120.12, 180, 250, 359.999]) {
     part.update(t, 0)
     scene.updateMatrixWorld()
-    const stack = new Vector3(STACK_X, STACK_Y + 0.3, 0).applyMatrix4(engine.matrixWorld)
+    const stack = new Vector3(STACK_X, STACK_Y, 0).applyMatrix4(engine.matrixWorld)
     const lens = new Vector3(lamp.x + lamp.r * 0.6, lamp.y, 0).applyMatrix4(engine.matrixWorld)
-    assert.ok(midpoint(plume, plume.count - 4, plume.count - 2).distanceTo(stack) < 0.0001)
+    const newest = midpoint(plume, plume.count - 8, plume.count - 6)
+    if (Number.isInteger(t * 10)) assert.ok(newest.distanceTo(stack) < 0.0001)
+    else assert.ok(newest.y > stack.y && newest.distanceTo(stack) < 1.25)
     assert.ok(midpoint(beam, 0, 2).distanceTo(lens) < 0.0001)
     const n = track.count / 2
     for (let i = 0; i < n; i++) {
@@ -104,7 +106,7 @@ test('the plume and lamp stay attached while rail highlights follow the bends', 
   const uv = scene.getObjectByName('Chimney exhaust').geometry.attributes.uv
   const prior = plume.clone(), priorUV = uv.clone()
   part.update(0, 0)
-  for (let i = 0; i < plume.count - 12; i++) {
+  for (let i = 0; i < plume.count - 8; i++) {
     assert.ok(read(plume, i).distanceTo(read(prior, i + 8)) < 0.02)
     assert.equal(uv.getX(i), priorUV.getX(i + 8))
     assert.equal(uv.getY(i), priorUV.getY(i + 8))
