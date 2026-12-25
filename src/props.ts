@@ -92,10 +92,14 @@ function blanket(material:T.MeshStandardMaterial) {
 export function createProps({seed,scene}:Context, models:Models): Part {
   const root = new T.Group()
   root.name = 'Coastal fittings'
+  // Isolate opaque scenery from the rest of the world and fix primitive order.
+  // Loader completion order otherwise changes the depth tie at each lamp base.
+  root.renderOrder = 1
   const transform = new T.Object3D()
   function place(model:Model, positions:Placement[], name:string) {
     const group = new T.InstancedMesh(model.geometry,model.material,positions.length)
     group.name = name
+    group.renderOrder = root.children.length
     positions.forEach(([x,y,z,angle,w,h=w,d=w],i) => {
       transform.position.set(x,y,z)
       transform.rotation.y=angle

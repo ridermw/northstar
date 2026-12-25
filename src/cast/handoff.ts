@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { makeCourier } from './courier.ts';
-import { Model, type Point } from './model.ts';
+import { Model, shadow, type Point } from './model.ts';
 import { portrait } from './portrait.ts';
 import { dust, fleece, knit, piping, sweep } from './tailor.ts';
 
@@ -17,42 +17,85 @@ export function compass(m: Model, [x, y, z]: Point, r: number) {
   m.ball(gold, [x, y, z + .01], r * .31);
 }
 
-function gift(m: Model) {
-  m.box(0xe99939, [0, -.017, 0], .312, .201, .312);
-  m.box(0xa95122, [0, .074, 0], .315, .014, .315);
-  m.box(0xffc65a, [0, .1, 0], .324, .041, .324);
-  m.box(gold, [0, -.105, 0], .314, .008, .314);
-  m.box(red, [0, 0, 0], .053, .243, .328);
-  m.box(red, [0, 0, 0], .328, .246, .053);
-  for (const s of [-1, 1]) {
-    m.box(0xff7853, [.019 * s, 0, 0], .004, .245, .33);
-    m.box(0xff7853, [0, 0, .019 * s], .33, .248, .004);
-    sweep(m, 0xe82731, [
-      [0, .143, 0, .009, .014, .45], [.064 * s, .199, -.01, .008, .029],
-      [.103 * s, .201, 0, .008, .036], [.116 * s, .171, .018, .009, .033, .75],
-      [.084 * s, .14, .026, .008, .028, .38], [0, .138, 0, .009, .017, .64],
-    ]);
-    m.curve(0xff7a47, .003, [0, .148, .019], [.066 * s, .202, .017],
-      [.103 * s, .2, .034], [.114 * s, .17, .05], [.081 * s, .141, .053]);
-    sweep(m, 0xb41427, [[0, .14, 0, .015, .017], [.055 * s, .14, -.075 * s, .007, .032],
-      [.109 * s, .123, -.109 * s, .006, .027]]);
+function paper(m: Model, color: number, size: number, bottom: number, top: number) {
+  // Rounded corners and a rolled lip are part of the wrapping, not a second
+  // larger box. The side wall has extra rings where the lid casts its shadow.
+  const rings = [[bottom, size - .006, .61], [bottom + .004, size, .84], [bottom + .009, size, 1],
+    [top - .017, size, .98], [top - .005, size, bottom < 0 ? .49 : 1], [top, size - .005, 1.09]];
+  const positions: number[] = [], indices: number[] = [], light: number[] = [];
+  const n = 16;
+  for (const [row, [y, r, shade]] of rings.entries()) {
+    for (let j = 0; j < n; j++) {
+      const corner = Math.floor(j / 4), angle = (corner + (j % 4) / 3) * Math.PI / 2;
+      const x = (corner < 2 ? 1 : -1) * (r - .008) + .008 * Math.sin(angle);
+      const z = (corner === 0 || corner === 3 ? 1 : -1) * (r - .008) + .008 * Math.cos(angle);
+      positions.push(x, y, z);
+      light.push(shade);
+      if (row === 0) continue;
+      const a = (row - 1) * n + j, b = (row - 1) * n + (j + 1) % n;
+      indices.push(a, b, a + n, b, b + n, a + n);
+    }
   }
-  m.ball(red, [0, .153, .006], .032, .029, .039, 16);
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+  g.setIndex(indices);
+  g.computeVertexNormals();
+  m.add(g, color, light);
+  const face = new T.BoxGeometry(size * 2 - .009, top - bottom, size * 2 - .009, 6, 1, 6);
+  face.translate(0, (top + bottom) / 2, 0);
+  m.add(face, color);
+}
+
+function gift(m: Model) {
+  paper(m, 0xd38b38, .156, -.1175, .079);
+  paper(m, 0xffc365, .162, .075, .12);
+  const satin = 0xb62231;
+  // The ribbon follows the step in the lid, with a dark selvedge and a narrow
+  // copper thread set in from either side. Its ends tuck under the knot.
+  m.box(0x903027, [0, -.02, 0], .062, .197, .314);
+  m.box(0x903027, [0, -.02, 0], .314, .197, .062);
+  m.box(satin, [0, -.021, 0], .054, .198, .318);
+  m.box(satin, [0, -.021, 0], .318, .198, .054);
+  m.box(red, [0, .099, 0], .054, .048, .33);
+  m.box(red, [0, .099, 0], .33, .051, .054);
+  for (const s of [-1, 1]) {
+    m.box(0xf1864f, [.019 * s, -.021, 0], .004, .2, .32);
+    m.box(0xf1864f, [0, -.021, .019 * s], .32, .2, .004);
+    m.box(0xff9958, [.019 * s, .099, 0], .004, .05, .332);
+    m.box(0xff9958, [0, .099, .019 * s], .332, .053, .004);
+    const h = .211 - .008 * s;
+    sweep(m, 0xc91d2b, [
+      [0, .144, 0, .014, .02, .53], [.052 * s, h - .014, -.012, .012, .037, 1.13],
+      [.103 * s, h, 0, .013, .042, 1.35], [.126 * s, .17, .018, .012, .039, .88],
+      [.088 * s, .137, .026, .011, .034, .48], [0, .138, 0, .009, .017, .64],
+    ], 10, 4);
+    m.curve(0xff885a, .003, [0, .148, .018], [.052 * s, h - .014, .025],
+      [.103 * s, h, .042], [.126 * s, .17, .057], [.088 * s, .137, .06]);
+    sweep(m, 0xb41427, [[0, .14, 0, .015, .017], [.051 * s, .141, -.066 * s, .007, .031],
+      [.108 * s, .127, -.109 * s, .006, .028]]);
+  }
+  m.ball(0xea3532, [0, .154, .011], .037, .033, .046, 14);
+  m.ball(0xfaba5c, [0, .155, .055], .014, .014, .006);
   // Embossed four-point stars between the two lines of ribbon.
   for (const side of [-1, 1]) {
     for (const [x, y, scale] of [[.053, .028, .85], [.121, .026, 1], [.089, -.014, 1.35], [.051, -.065, .74], [.126, -.063, .79]]) {
       if (side > 0 && y > -.05) continue;
-      m.ball(0xffd47a, [x * side, y, .157], .005 * scale, .017 * scale, .002, 6);
-      m.ball(0xffd47a, [x * side, y, .157], .013 * scale, .004 * scale, .002, 6);
+      m.ball(0xffd47a, [x * side, y, .157], .004 * scale, .014 * scale, .002, 6);
+      m.ball(0xffd47a, [x * side, y, .157], .014 * scale, .004 * scale, .002, 6);
+      m.ball(0xffc964, [.157, y, x * side], .002, .014 * scale, .004 * scale, 6);
+      m.ball(0xffc964, [.157, y, x * side], .002, .004 * scale, .014 * scale, 6);
     }
   }
-  m.box(0x985027, [.087, .032, .164], .094, .13, .005, -.21);
-  m.box(fur, [.085, .035, .169], .094, .13, .007, -.21);
-  m.ball(0xb52923, [.082, .018, .175], .027, .027, .006, 16);
-  m.ball(0xae5225, [.094, .081, .174], .01, .01, .003);
-  m.curve(0xac241b, .004, [0, .144, .017], [.046, .128, .112], [.083, .124, .158], [.094, .081, .178]);
-  for (const tilt of [0, Math.PI / 4, Math.PI / 2, -Math.PI / 4]) {
-    m.ball(gold, [.082, .018, .182], .003, .018, .002, 6, tilt);
+  m.box(0x894322, [.088, .023, .163], .102, .138, .004, -.21);
+  m.box(0xffdf9e, [.085, .031, .167], .102, .136, .004, -.21);
+  m.box(fur, [.085, .031, .17], .091, .126, .003, -.21);
+  m.ball(0x8f1725, [.082, .016, .174], .035, .035, .005, 16);
+  m.add(new T.TorusGeometry(.03, .005, 5, 16).translate(.082, .016, .18), 0xce352d);
+  m.ball(0xae5225, [.094, .081, .174], .011, .011, .004);
+  m.curve(0xac241b, .004, [0, .144, .017], [.046, .128, .112], [.083, .124, .163], [.094, .081, .178]);
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4, r = i === 0 ? .027 : i % 2 ? .014 : .021;
+    m.rod(gold, [.082, .016, .18], [.082 + r * Math.sin(a), .016 + r * Math.cos(a), .18], .006, 0, 4);
   }
 }
 
@@ -173,7 +216,13 @@ function santa(parent: T.Group, material: T.Material) {
     [.471, 1.2, .037, .153, .154], [.547, 1.146, .067, .13, .133, .77],
   ], 18);
   suit.ball(scarlet, [.535, 1.15, .068], .135);
-  suit.mesh('Santa', material, parent);
+  const coat = suit.mesh('Santa', material, parent);
+  shadow(coat.geometry, [0, 1.361, .313], [.372, .337, .19], .63);
+  shadow(coat.geometry, [0, .904, .37], [.177, .158, .074], .36);
+  for (const side of [-1, 1]) {
+    shadow(coat.geometry, [.392 * side, 1.096, .128], [.136, .291, .148], .49);
+    shadow(coat.geometry, [.184 * side, .364, .065], [.254, .18, .297], .44);
+  }
 
   const sleeve = new Model();
   sleeve.rod(scarlet, [0, 0, 0], [0, .195, 0], .12, .091, 16);
@@ -186,13 +235,14 @@ function santa(parent: T.Group, material: T.Material) {
   const glove = new Model();
   glove.ball(knit(0x9b1326), [0, -.02, .009], .137, .081, .151, 18);
   glove.ball(knit(0x781927), [.043, -.029, -.071], .105, .086, .119, 14);
-  glove.ball(knit(0xbe1c2e), [.181, .038, .047], .046, .095, .057, 14, -.47);
+  glove.ball(knit(0xbe1c2e), [.186, .038, .047], .046, .095, .057, 14, -.47);
   glove.ball(knit(0xac1324), [.132, -.018, .043], .065, .051, .061, 12);
-  glove.ball(knit(0xc41e2d), [.026, .021, .158], .095, .049, .051, 16);
-  glove.ball(knit(0xb31626), [.035, .063, .182], .084, .049, .035, 16, .15);
-  glove.curve(0xed8146, .006, [-.048, .052, .191], [.01, .047, .214], [.077, .055, .209], [.115, .076, .189]);
+  glove.ball(knit(0xc41e2d), [.026, .014, .158], .095, .049, .051, 16);
+  glove.ball(knit(0xb31626), [.035, .063, .189], .084, .049, .035, 16, .15);
+  glove.curve(0xed8146, .005, [-.048, .052, .193], [.01, .047, .219], [.077, .055, .216], [.115, .076, .194]);
   glove.curve(0xf99b57, .005, [-.087, -.026, .129], [-.028, -.018, .176], [.053, -.016, .182], [.122, .014, .131]);
   const receiving = glove.mesh('Parcel glove', material, parent);
+  shadow(receiving.geometry, [.035, .055, .087], [.166, .099, .117], .62);
   const arm = new Model();
   sweep(arm, scarlet, [
     [0, 0, 0, .129, .129, .76], [0, .08, .012, .14, .14], [0, .115, .018, .131, .131, .91],
@@ -221,6 +271,7 @@ function santa(parent: T.Group, material: T.Material) {
     arm.ball(fur, [.008, .468, .173], .005, .041, .005, 6, tilt);
   }
   const waving = arm.mesh('Waving mitten', material, parent, [.55, 1.15, .07]);
+  shadow(waving.geometry, [0, .366, .091], [.16, .095, .154], .38);
 
   return { waving, receiving, wrist, ...portrait(parent, material) };
 }
@@ -266,6 +317,8 @@ export function handoff(parent: T.Group, material: T.Material) {
   const box = new Model();
   gift(box);
   const parcel = box.mesh('Last parcel', material, parent);
+  shadow(parcel.geometry, [0, .121, .005], [.157, .022, .114], .56);
+  shadow(parcel.geometry, [0, -.117, 0], [.192, .045, .202], .51);
 
   return (t: number) => {
     // The demo revisits the court every 90 seconds, settling on the tag at 60.
@@ -305,7 +358,7 @@ export function handoff(parent: T.Group, material: T.Material) {
     // Loosen the grip sideways first. A straight shoulder swing would drag the
     // nearer thumb through the paper and Santa's fingers on the way down.
     const loosen = ease(59, 59.83) - ease(60.45, 61.62);
-    arms.scale.x = 1 + .13 * loosen;
+    arms.scale.x = 1 + .167 * loosen;
     arms.rotation.x = 1.61 * ease(59.74, 62.3) + .08 * back * Math.sin(beat);
     arms.position.z = -.056 * loosen;
     const watch = ease(54, 58) - ease(61, 64);
@@ -317,11 +370,12 @@ export function handoff(parent: T.Group, material: T.Material) {
     messenger.rotation.y = -.19 + .137 * watch + .055 * Math.sin(2.1 * time);
     messenger.rotation.z = .05 * Math.sin(beat) - .064 * read;
     const squint = ease(55.71, 55.8) - ease(55.84, 55.95) + ease(60.42, 60.52) - ease(60.56, 60.73);
-    glance.scale.y = 1 - .91 * squint;
-    glance.position.y = .144 + .005 * watch - .006 * squint;
+    // The courier checks the grip, then looks up for the answering nod.
+    const check = ease(57.87, 58.31) - ease(59.02, 59.42);
+    glance(.38 + .35 * watch, .15 + .57 * watch - 1.26 * check, squint);
     const blink = ease(57.28, 57.37) - ease(57.4, 57.52) + ease(61.16, 61.25) - ease(61.27, 61.41);
-    gaze.scale.y = 1 - .91 * blink;
-    gaze.position.set(-.008 * watch, .224 - .011 * read - .005 * blink, .283);
+    const tag = ease(57.38, 58.25) - ease(60.48, 61.16);
+    gaze(-.85 * watch + .36 * tag, -.19 * watch - .57 * tag, blink);
     const thanks = ease(60.44, 60.99) - ease(60.99, 61.74);
     head.rotation.y = -.58 * watch + .068 * Math.sin(1.4 * time) + .024 * thanks;
     head.rotation.x = .14 * watch + .212 * read + .061 * Math.sin(transfer * 2 * Math.PI) + .084 * thanks;

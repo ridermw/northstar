@@ -1,6 +1,6 @@
 import * as T from 'three';
-import { Model, type Point } from './model.ts';
-import { spectators, wardrobes } from './placement.ts';
+import { Model, shadow, type Point } from './model.ts';
+import { spectators, wardrobes, type Spectator } from './placement.ts';
 
 // Coat, cap, scarf, skin, hair. Keep the same palette and silhouette at all distances.
 const outfits = [
@@ -15,6 +15,19 @@ const outfits = [
 ];
 const leather = 0x39242a;
 const greetingSide = (style: number) => style === 0 ? 1 : style === 4 ? -1 : 0;
+
+// Height, lean and width of the second ring distinguish a tam, a fur cap,
+// a fisherman's watch cap and the taller, bent workshop stockings.
+const crowns = [
+  { height: 1.326, lean: .156, shoulder: 1.18, radius: .138, pom: .051 },
+  { height: 1.219, lean: -.25, shoulder: 1.195, radius: .131, pom: .057 },
+  { height: 1.158, lean: .027, shoulder: 1.115, radius: .206, pom: .032 },
+  { height: 1.401, lean: -.101, shoulder: 1.176, radius: .129, pom: .049 },
+  { height: 1.258, lean: .163, shoulder: 1.16, radius: .151, pom: .062 },
+  { height: 1.211, lean: -.042, shoulder: 1.151, radius: .166, pom: .077 },
+  { height: 1.223, lean: .217, shoulder: 1.19, radius: .123, pom: .059 },
+  { height: 1.146, lean: -.095, shoulder: 1.083, radius: .238, pom: .045 },
+];
 
 // Low-poly turned shapes. Offsetting the upper ring bends the stocking caps.
 function band(m: Model, c: number, n: number, y: number, r: number, y2: number, r2: number, bend = 0, base = 0) {
@@ -52,7 +65,7 @@ function silhouette(style: number, tip: Point, knit: boolean) {
   strip(coat, .31, .24, .714, .211);
   strip(scarf, .714, .19, .783, .184);
   strip(face, .783, .148, .983, .185);
-  strip(scarf, .983, .215, 1.04, .214);
+  strip(style === 5 || style === 2 ? cap : scarf, .983, .215, 1.04, .214);
   strip(cap, 1.04, .214, tip[1], knit ? .108 : 0, tip[0]);
   return m.geometry();
 }
@@ -63,8 +76,8 @@ export function elf(style: number, level: number, square = false) {
   const head = m;
   const n = close ? 10 : 6;
   const knit = style === 2 || style === 5 || style === 7;
-  const tilt = [.164, -.227, .065, -.074, .109, -.067, .231, -.116][style];
-  const tip: Point = [tilt, [1.312, 1.24, 1.195, 1.416, 1.348, 1.187, 1.25, 1.159][style], 0];
+  const { height, lean, shoulder: cuff, radius: crown, pom } = crowns[style];
+  const tip: Point = [lean, height, 0];
   if (level === 3) return silhouette(style, tip, knit);
   if (far) {
     band(m, leather, 4, 0, .164, .31, .15);
@@ -78,37 +91,49 @@ export function elf(style: number, level: number, square = false) {
     return m.geometry();
   }
   const long = style === 1 || style === 3 || style === 6;
-  const hem = long ? .244 : .317;
-  band(m, coat, n, hem, long ? .239 : .222, .76, .155);
+  const hem = long ? .235 : (style === 2 || style === 5 ? .323 : .304);
+  const flare = long ? .246 : .214;
+  const shoulders = style === 2 || style === 6 ? .206 : .173;
+  band(m, coat, n, hem, flare, .493, .193);
+  band(m, coat, n, .493, .193, .747, shoulders);
   band(m, scarf, n, .699, .21, .786, .183);
-  if (knit || long || style === 0) {
-    const folded = style === 1 || style === 6;
-    const cuff = knit ? 1.121 : folded ? 1.214 : 1.182;
-    const crown = knit ? .167 : folded ? .118 : .121;
-    const shift = tip[0] * (folded ? .412 : .277);
-    band(head, cap, n, 1.019, .215, cuff, crown, shift);
-    band(head, cap, n, cuff, crown, tip[1], 0, tip[0], shift);
-  } else {
-    band(head, cap, n, 1.02, .215, tip[1], 0, tip[0]);
+  const folded = style === 1 || style === 6;
+  const shift = lean * (folded ? .439 : .308);
+  band(head, cap, n, 1.019, .214, cuff, crown, shift);
+  band(head, cap, n, cuff, crown, height, 0, lean, shift);
+  if (style === 2) {
+    head.box(cap, [0, 1.001, .183], .228, .031, .154, -.06);
+  } else if (style === 4 || style === 6) {
+    band(m, coat, n, .56, .274, .729, .19);
+    if (close) band(m, scarf, n, .556, .277, .578, .268);
   }
   if (close) {
     head.ball(face, [0, .899, 0], .186, .18, .174, n);
     head.ball(hair, [0, .899, -.063], .194, .169, .155, n);
   } else {
-    band(m, face, n, .769, .135, 1.018, .194);
+    band(m, face, n, .765, .127, .883, .178);
+    band(m, face, n, .883, .178, 1.018, .163);
     m.ball(hair, [0, .899, -.085], .194, .169, .133, 4);
   }
-  const pom = knit ? .074 : .045;
   head.ball(scarf, tip, pom, pom, pom, close ? 7 : 4);
   band(head, style === 5 || style === 2 ? cap : scarf, n, .979, .218, 1.046, .219);
   if (!knit) band(m, leather, n, .468, .209, .528, .2);
   const fold = style % 2 ? -1 : 1;
   const trail = style === 0 || style === 2 || style === 4 || style === 7;
-  const drop = long ? .284 : .207;
-  m.box(scarf, [.081 * fold, .747 - drop / 2, trail ? -.181 : .181], .098, drop, .048, fold * .27);
+  const drop = long ? .304 : style === 5 ? .232 : .21;
+  const tail = trail ? -.208 : .19;
+  m.box(scarf, [.081 * fold, .747 - drop / 2, tail], .096, drop, .042, fold * .27);
+  if (square && style === 1) {
+    // A folded letter for the courier, held between the two mittens.
+    m.box(0xf7e0b8, [0, .625, .244], .18, .123, .021, -.075);
+    if (close) {
+      for (const s of [-1, 1]) m.rod(0xbd6435, [0, .612, .256], [.084 * s, .683 - .006 * s, .256], .004, .003, 4);
+      m.ball(0xa22627, [0, .614, .256], .019, .019, .006, 7);
+    }
+  }
   if (square && !close) {
     for (const s of [-1, 1]) {
-      head.box(0x321e1e, [.068 * s, .914, .151], .03, .041, .028);
+      head.box(0x321e1e, [.068 * s, .914, .149], .031, .04, .028);
       head.rod(face, [.15 * s, .883, 0], [.257 * s, .958, -.015], .049, 0, 4, true);
     }
   }
@@ -116,11 +141,21 @@ export function elf(style: number, level: number, square = false) {
     m.add(new T.TorusGeometry(.171, .042, 5, 12).rotateX(Math.PI / 2).rotateZ(fold * .09).translate(0, .731, 0), scarf);
     const end = .747 - drop;
     m.box(scarf, [-.033 * fold, .674, .19], .086, .167, .053, fold * -.12);
-    for (const y of [end + .024, end + .053]) m.box(coat, [.104 * fold, y, trail ? -.206 : .206], .095, .014, .008, fold * .27);
-    for (let k = -1; k <= 1; k++) m.box(scarf, [.116 * fold + k * .028, end - .012, trail ? -.18 : .18], .016, .047, .018, fold * .23);
+    for (const y of [end + .024, end + .053]) m.box(coat, [.104 * fold, y, tail + Math.sign(tail) * .022], .095, .014, .008, fold * .27);
+    for (let k = -1; k <= 1; k++) m.box(scarf, [.116 * fold + k * .028, end - .012, tail], .016, .047, .018, fold * .23);
     band(head, knit ? scarf : cap, n, 1.006, .22, 1.023, .221);
     if (knit) {
       for (const s of [-1, 1]) head.ball(scarf, [.193 * s, .937, -.012], .049, .082, .072, 7);
+    }
+    if (style === 5 || style === 3) {
+      for (const s of [-1, 1]) head.add(new T.TorusGeometry(.042, .006, 4, 12).translate(.069 * s, .907, .18), 0xb87c43);
+      head.rod(0xc98745, [-.028, .91, .18], [.028, .91, .18], .006, .006, 5);
+    }
+    if (style === 5 || style === 0) {
+      for (let i = 0; i < 10; i++) {
+        const a = Math.PI * i / 5;
+        head.box(scarf, [.218 * Math.sin(a), 1.013, .218 * Math.cos(a)], .018, .036, .018, .25);
+      }
     }
   }
   for (const s of [-1, 1]) {
@@ -129,13 +164,15 @@ export function elf(style: number, level: number, square = false) {
     if (close) {
       m.ball(leather, [.09 * s, .071, .035 + stride], .08, .067, .125, 8);
       m.add(new T.CylinderGeometry(.079, .08, .034, 8).scale(1, 1, 1.56).translate(.09 * s, .017, .035 + stride), 0x211722);
+      m.rod(0x744038, [.086 * s, .162, stride * .62], [.083 * s, .201, stride * .49], .074, .076, 7, true);
+      m.rod(0xe5b777, [.083 * s, .201, stride * .49], [.082 * s, .22, stride * .42], .075, .074, 7, true);
     } else m.box(leather, [.09 * s, .061, .026 + stride], .145, .122, .19);
     if (style !== 5) {
       const shoulder: Point = [.137 * s, .683, 0];
       const lifts = greetingSide(style) === s;
       const tucked = style === 1 || style === 7;
-      const hand: Point = lifts ? [.223 * s, .742, .105] : tucked ? [.068 * s, .58, .218] :
-        style === 3 ? [.091 * s, .498, -.209] : [.212 * s, .472 + .047 * s * fold, .102];
+      const hand: Point = lifts ? [.223 * s, .742, .105] : tucked ? [.085 * s, .58, .218] :
+        style === 3 ? [.091 * s, .498, -.209] : style === 6 ? [.144 * s, .456, .185] : [.212 * s, .472 + .047 * s * fold, .102];
       if (close && !lifts) {
         const elbow: Point = [.233 * s, .545, hand[2] * .44];
         m.rod(coat, shoulder, elbow, .085, .076, 7, true);
@@ -145,9 +182,10 @@ export function elf(style: number, level: number, square = false) {
       m.ball(lifts ? coat : scarf, hand, .071, .082, .069, close ? 7 : 4);
     }
     if (close) {
-      m.ball(coat, [.137 * s, .683, 0], .08);
+      m.ball(coat, [.137 * s, .683, 0], .08, .082, .083, 7);
       head.rod(face, [.16 * s, .89, .017], [.27 * s, .97, -.014], .06, .004, 7);
-      head.ball(0x281b1b, [.069 * s, .914, .16], .018, .027, .014, 7);
+      head.ball(0x281b1b, [.069 * s, .914, .16], .019, .026, .014, 7);
+      head.ball(hair, [.073 * s, .954, .151], .034, .009, .009, 6, -.12 * s);
       head.ball(0xffefcc, [.069 * s - .005, .922, .174], .006, .007, .004, 5);
       head.ball(0xff9177, [.104 * s, .865, .14], .032, .021, .013, 6);
       head.ball(hair, [.148 * s, .971, .085], .044, .062, .048, 7);
@@ -157,16 +195,22 @@ export function elf(style: number, level: number, square = false) {
     head.ball(0xf28d61, [0, .876, .173], .03, .026, .032);
     head.curve(0x7a3026, .006, [-.035, .848, .164], [0, .837, .163], [.035, .848, .164]);
     if (!knit) m.box(0xcc8f41, [0, .496, .206], .079, .062, .017);
-    band(m, scarf, n, hem - .004, long ? .244 : .23, hem + .025, long ? .239 : .224);
+    band(m, scarf, n, hem - .004, flare + .004, hem + .025, flare);
     for (const y of [.568, .63, .69]) m.ball(0xffc858, [-.051 * fold, y, .28 - .15 * y], .016, .016, .016, 6);
-    if (style === 1 || style === 4) {
-      for (let i = 0; i < 14; i++) {
-        const a = i * Math.PI / 7;
-        m.box(scarf, [.219 * Math.sin(a), hem + .085, .219 * Math.cos(a)], .031, .036, .028, Math.PI / 4);
+    if (style === 1 || style === 4 || style === 5) {
+      for (let i = 0; i < 12; i++) {
+        const a = i * Math.PI / 6;
+        const r = flare - .014;
+        m.box(scarf, [r * Math.sin(a), hem + .073, r * Math.cos(a)], .031, .036, .028, Math.PI / 4);
       }
     }
   }
-  return m.geometry();
+  const geometry = m.geometry();
+  if (square) tagPanels(geometry, style);
+  shadow(geometry, [0, .984, .132], [.235, .078, .136], .34);
+  shadow(geometry, [0, .673, .164], [.242, .089, .127], .37);
+  shadow(geometry, [0, hem, 0], [.22, .152, .173], .49);
+  return geometry;
 }
 
 function cocoa() {
@@ -180,6 +224,7 @@ function cocoa() {
   m.rod(0xa7462d, [0, -.138, .246], [0, .005, .246], .057, .066);
   m.rod(0xffead1, [0, -.015, .246], [0, .005, .246], .071);
   m.ball(0x643c2c, [0, .005, .246], .055, .008, .055, 6);
+  m.ball(0xffd387, [0, -.065, .31], .021, .027, .005, 5);
   return m.geometry();
 }
 
@@ -194,8 +239,8 @@ function animateAudience(material: T.Material) {
       attribute vec2 panel;
     ` + shader.vertexShader.replace('#include <color_vertex>', `
       #include <color_vertex>
-      vec3 yarn = portrait.z < .33 ? vec3(.056, .284, .24) :
-                  portrait.z < .66 ? vec3(.58, .093, .052) : vec3(.78, .51, .218);
+      vec3 yarn = portrait.z < .25 ? vec3(.068, .278, .237) : portrait.z < .5 ? vec3(.57, .079, .036) :
+                  portrait.z < .75 ? vec3(.71, .427, .116) : vec3(.814, .692, .511);
       if (panel.y > 0.) vColor.rgb = mix(vColor.rgb, yarn * instanceColor, panel.y);
     `).replace('#include <beginnormal_vertex>', `
       #include <beginnormal_vertex>
@@ -209,7 +254,8 @@ function animateAudience(material: T.Material) {
       #include <begin_vertex>
       float crown = max(0., transformed.y - 1.035);
       transformed.x += .34 * portrait.w * crown;
-      transformed.y += .22 * portrait.w * crown;
+      transformed.y += .24 * portrait.w * crown;
+      transformed.z -= crown * .27 * portrait.z;
       transformed.y -= .779;
       transformed.yz = nod * transformed.yz;
       transformed.xz = swivel * transformed.xz;
@@ -218,35 +264,77 @@ function animateAudience(material: T.Material) {
   };
 }
 
-function panels(geometry: T.BufferGeometry, style: number, capacity: number) {
+function tagPanels(geometry: T.BufferGeometry, style: number) {
   const { color, position } = geometry.attributes;
   const panel = new Float32Array(2 * color.count);
-  const dye = new T.Color();
   const [, cap, scarf] = outfits[style];
+  const hue = new T.Color();
   for (let i = 0; i < color.count; i++) {
-    const c = dye.fromBufferAttribute(color, i).getHex();
     panel[2 * i] = T.MathUtils.smoothstep(position.getY(i), .78, .837);
-    panel[2 * i + 1] = c === scarf ? .67 : c === cap ? .17 : 0;
+    const c = hue.fromBufferAttribute(color, i).getHex();
+    panel[2 * i + 1] = c === scarf ? .69 : c === cap ? .11 : 0;
   }
   geometry.setAttribute('panel', new T.BufferAttribute(panel, 2));
-  geometry.setAttribute('portrait', new T.InstancedBufferAttribute(new Float32Array(4 * capacity), 4).setUsage(T.DynamicDrawUsage));
+}
+
+// Find pairs at setup, never in the render loop. Each participant gets a
+// slightly different listening interval and a real companion's eye height.
+function pairUp(people: Spectator[]) {
+  const pairs = new Map<number, Spectator>();
+  const lanes = new Map<number, Spectator[]>();
+  for (const p of people) {
+    const cell = Math.floor(p.x / 1.65) + 64 * Math.floor(p.z / 1.65);
+    let best = 1.65 ** 2, neighbour: Spectator | undefined;
+    for (let row = cell - 64; row <= cell + 64; row += 64) {
+      for (let key = row - 1; key <= row + 1; key++) {
+        const candidates = lanes.get(key);
+        if (!candidates) continue;
+        for (const q of candidates) {
+          if (pairs.has(q.id)) continue;
+          const dx = q.x - p.x, dz = q.z - p.z, d2 = dx * dx + dz * dz;
+          if (d2 >= best) continue;
+          const angle = Math.atan2(dx, dz);
+          if (Math.cos(p.yaw - angle) < -.24 || Math.cos(q.yaw - angle) > .24) continue;
+          best = d2;
+          neighbour = q;
+        }
+      }
+    }
+    if (neighbour) {
+      pairs.set(p.id, neighbour);
+      pairs.set(neighbour.id, p);
+    } else {
+      const row = lanes.get(cell) ?? [];
+      row.push(p);
+      lanes.set(cell, row);
+    }
+  }
+  return pairs;
 }
 
 export function crowd(root: T.Group, seed: number, material: T.Material) {
   animateAudience(material);
   const people = spectators(seed);
-  const glances = people.map(p => {
-    const distance = Math.hypot(p.x, p.z - 28);
-    if (distance > 21 || p.id % 5 === 3) return 0;
-    const turn = Math.atan2(-.67 - p.x, 28.33 - p.z) - p.yaw;
-    const bearing = Math.atan2(Math.sin(turn), Math.cos(turn));
-    return Math.abs(bearing) < 1.91 ? bearing : 0;
-  });
+  const pairs = pairUp(people);
   const timing = people.map(p => {
     const neighbours = Math.sin(p.x * .67 + p.z * .44);
+    const distance = Math.hypot(p.x, p.z - 28);
+    const turn = Math.atan2(-.67 - p.x, 28.33 - p.z) - p.yaw;
+    const bearing = Math.atan2(Math.sin(turn), Math.cos(turn));
+    const target = distance <= 21 && p.id % 5 !== 3 && Math.abs(bearing) < 1.91 ? bearing : 0;
+    const child = p.height < .8;
+    const companion = pairs.get(p.id);
+    const conversation = companion ? Math.atan2(companion.x - p.x, companion.z - p.z) - p.yaw : 0;
+    const aside = Math.atan2(Math.sin(conversation), Math.cos(conversation));
     return {
       delay: .87 * neighbours + .21 * p.phase,
       greets: neighbours > -.31 && p.height < 1.08,
+      target,
+      body: Math.sign(target) * Math.max(0, Math.abs(target) - .53),
+      aside,
+      rest: companion ? .48 * (p.height - companion.height) : (child ? -.11 : -.026) + .068 * Math.cos(p.phase + p.id),
+      focus: Math.atan2(.92 * p.height - 1.2, Math.max(distance, 4)),
+      wait: .12 + .39 * Math.sin(p.phase * 3.3) ** 2,
       scarf: .5 + .5 * Math.sin(3.61 * p.phase),
       crown: Math.cos(p.phase * 2.94 + p.tempo),
     };
@@ -258,7 +346,8 @@ export function crowd(root: T.Group, seed: number, material: T.Material) {
   const batches = Array.from({ length: wardrobes }, (_, style) => {
     const capacity = people.filter(p => p.style === style).length;
     function batch(name: string, geometry: T.BufferGeometry) {
-      panels(geometry, style, capacity);
+      if (!geometry.hasAttribute('panel')) tagPanels(geometry, style);
+      geometry.setAttribute('portrait', new T.InstancedBufferAttribute(new Float32Array(4 * capacity), 4).setUsage(T.DynamicDrawUsage));
       const mesh = new T.InstancedMesh(geometry, material, capacity);
       mesh.name = name;
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -286,36 +375,43 @@ export function crowd(root: T.Group, seed: number, material: T.Material) {
     camera.updateMatrixWorld();
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     for (const group of batches) for (const batch of group) batch.count = 0;
+    const time = t % 90;
     for (const p of people) {
       bounds.center.set(p.x, .75, p.z);
       if (!frustum.intersectsSphere(bounds)) continue;
       const d2 = (p.x - eye.x) ** 2 + (p.z - eye.z) ** 2 + (1 - eye.y) ** 2;
       const level = d2 < 11 ** 2 ? 0 : d2 < 29 ** 2 ? 1 : d2 < 64 ** 2 ? 2 : 3;
       const batch = batches[p.style][level];
-      const beat = p.phase + t * p.tempo;
+      const beat = p.phase + time * p.tempo;
       // Short, asynchronous gestures separated by pauses. A few people turn
       // toward the courier while the rest continue their conversations.
       const turn = Math.sin(.53 * beat + p.phase);
       const listening = .5 + .5 * Math.cos(.31 * beat + p.id);
-      const { delay, greets, scarf, crown } = timing[p.id];
-      const cue = t % 90 - delay;
-      const target = glances[p.id];
+      const { delay, greets, scarf, crown, target, body, rest, focus, wait, aside } = timing[p.id];
+      const cue = time - delay;
       const attention = target ? T.MathUtils.smoothstep(cue, 53, 57) - T.MathUtils.smoothstep(cue, 61, 65) : 0;
-      const body = Math.sign(target) * Math.max(0, Math.abs(target) - .53);
-      const chat = (.05 + .17 * listening) * turn * (1 - attention);
+      const chat = ((.022 + .12 * listening) * turn + .45 * aside) * (1 - attention);
       const yaw = level === 3 ? Math.atan2(eye.x - p.x, eye.z - p.z) :
         p.yaw + body * attention + chat;
       const x = Math.cos(yaw), z = Math.sin(yaw);
       // Shear around the soles so no boots lift while leaning into a cheer.
-      const lean = Math.sin(beat) * (.009 + .029 * listening);
-      const nod = .023 * turn * listening + .015 * Math.sin(1.6 * beat) + .024 * attention;
-      const cheer = greets ? .024 * Math.max(0, turn) ** 4 * attention : 0;
+      const lean = Math.sin(.73 * beat) * (.006 + .029 * listening) + crown * .013;
+      const nod = .023 * turn * listening + .012 * Math.sin(1.6 * beat) + .029 * attention;
+      const cheer = greets ? .022 * Math.max(0, turn) ** 4 * attention : 0;
       matrix.set(x * p.width, lean * x + nod * z, z * p.width, p.x,
         0, p.height * (1 + .008 * Math.cos(2 * beat) + cheer), 0, 0,
         -z * p.width, -lean * z + nod * x, x * p.width, p.z,
         0, 0, 0, 1);
-      const look = level < 2 ? (target - body) * attention + .32 * Math.sin(.68 * beat) * (1 - attention) : 0;
-      const pitch = level < 2 ? -.082 + .095 * Math.sin(.79 * beat + p.phase) - .067 * attention : 0;
+      let look = 0, pitch = 0;
+      if (level < 2) {
+        // Quick glances alternate with pauses. The head leads the shoulders.
+        const glance = T.MathUtils.smoothstep(Math.sin(.71 * beat + p.phase), -wait, wait) - .5;
+        const leading = target ? T.MathUtils.smoothstep(cue, 52.3, 55.8) - T.MathUtils.smoothstep(cue, 61.6, 65.4) : 0;
+        const response = T.MathUtils.smoothstep(cue, 59, 60) - T.MathUtils.smoothstep(cue, 60, 61.43);
+        const partner = aside ? aside * (.16 + .31 * listening) + .17 * glance : (.38 + .39 * listening) * glance;
+        look = (target - body) * leading + partner * (1 - leading);
+        pitch = T.MathUtils.lerp(rest, focus, leading) + .066 * Math.sin(.79 * beat + p.phase) * listening + .088 * response * leading;
+      }
       batch.geometry.attributes.portrait.setXYZW(batch.count, look, pitch, scarf, crown);
       batch.setColorAt(batch.count, dyes[p.id]);
       batch.setMatrixAt(batch.count++, matrix);

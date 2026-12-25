@@ -15,7 +15,7 @@ function platform() {
 test('four parties stay on the platform and clear of the canopy and train', () => {
   const { batches, update, dispose } = platform();
   const matrix = new T.Matrix4(), point = new T.Vector3();
-  const centres = [];
+  const centres = [], depths = [];
   let triangles = 0;
   for (const mesh of batches) {
     triangles += mesh.count * mesh.geometry.index.count / 3;
@@ -23,10 +23,12 @@ test('four parties stay on the platform and clear of the canopy and train', () =
     for (let i = 0; i < mesh.count; i++) {
       mesh.getMatrixAt(i, matrix);
       centres.push(matrix.elements[12]);
+      depths.push(matrix.elements[14]);
     }
   }
   centres.sort((a, b) => a - b);
-  assert.ok(centres.length >= 35 && centres.length <= 60);
+  assert.equal(centres.length, 41);
+  assert.ok(Math.max(...depths) - Math.min(...depths) > .45);
   const gaps = centres.slice(1).map((x, i) => x - centres[i]);
   assert.equal(gaps.filter(d => d > 3).length, 3);
   assert.ok(Math.min(...gaps) > 1);

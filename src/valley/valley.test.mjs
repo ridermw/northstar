@@ -2,17 +2,40 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Matrix4, PerspectiveCamera, Scene, Vector3 } from 'three'
 import { createEmbankment, slope } from '../embankment.ts'
-import { inletDistance } from '../coast.ts'
+import { canal, inletDistance, portDistance } from '../coast.ts'
+import { buildCanal } from './canal.ts'
 import { createEnvironment, heightAt } from '../environment/index.ts'
 import { followTrain, tour } from '../director/tour.ts'
 import { BRIDGE_HALF, routeLength, trainPose } from '../railway/route.ts'
 import { bridgeDistance, channel, riverbank, westHill } from './land.ts'
 import { docks, elevation, landing, waterside } from './harbor.ts'
 import { grove, huts, townPines } from './index.ts'
-import { path, stepsToPier, shelteredTrees } from './walk.ts'
+import { fishRow, path, stepsToPier, shelteredTrees } from './walk.ts'
 import { streetLamps, townLots } from '../town/layout.ts'
 
 const seed = 1225
+
+test('the old harbour has a navigable centre arch and open water through the quay', () => {
+  const lamps=[],posts=[],blocks=[]
+  buildCanal((...b)=>blocks.push(b),(...p)=>posts.push(p),()=>{},(...p)=>lamps.push(p),[])
+  const {x,west,east}=canal(85)
+  const bridgeLamps=lamps.filter(([,,z])=>Math.abs(z-85)<3)
+  assert.equal(bridgeLamps.length,8)
+  for(const [x,,z] of bridgeLamps)assert.ok(x>west && x<east && Math.abs(z-85)>2.4)
+  for(const [a,b,c,w,h] of blocks) if(c===85 && Math.abs(a-x)<w/2+1.8)assert.ok(b-h/2>-3.2)
+  for(const [a,,z] of posts)assert.ok(Math.abs(z-85)>2 || Math.abs(a-x)>1.8)
+  for(let z=64;z<=160;z+=.5){
+    for(const offset of [-9,0,9]) {
+      const px=canal(z).x+offset
+      assert.ok(portDistance(px,z)>6)
+      assert.equal(heightAt(px,z),-8)
+      assert.ok(Math.max(elevation(px,z),riverbank(px,z))<=-8)
+      assert.ok(docks.every(d=>Math.abs(d.x-px)>6))
+    }
+  }
+  assert.equal(canal(116).west,6)
+  assert.equal(canal(116).east,54)
+})
 
 test('the inlet runs under the viaduct, the rock shelf supports the chapel and the piers reach water', () => {
   for (let z=177; z<=336; z+=.5) {
@@ -117,6 +140,17 @@ test('the bell path reaches the pier above the rocks and clears the houses and t
     }
   }
   for (let z=233;z<=245;z++) for(const x of [106,109,112]) assert.ok(riverbank(x,z)<-8)
+})
+
+test('the lower row stands on piles in the fjord with clear walls and separate roofs', () => {
+  for(const [i,[x,z,y,s,a]] of fishRow.entries()) {
+    assert.ok(y>-6 && y<0)
+    for(const [px,pz,,scale] of fishRow.slice(i+1))assert.ok(Math.hypot(px-x,pz-z)>6.7*(scale+s))
+    for (let u=-4.4;u<=4.41;u+=.4) for(let v=-5.6;v<=5.61;v+=.4) {
+      const dx=x+s*(u*Math.cos(a)+v*Math.sin(a)),dz=z+s*(v*Math.cos(a)-u*Math.sin(a))
+      assert.ok(riverbank(dx,dz)<y-.2)
+    }
+  }
 })
 
 test('neither camera flies through a framing fir anywhere on its circuit', () => {

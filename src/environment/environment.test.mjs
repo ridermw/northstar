@@ -3,7 +3,9 @@ import test from 'node:test'
 import { Frustum, Matrix4, PerspectiveCamera, Scene, Vector3 } from 'three'
 import { heightAt, createEnvironment } from './index.ts'
 import { inletDistance } from '../coast.ts'
-import { elevation, waterside } from '../valley/harbor.ts'
+import { docks, elevation, landing, waterside } from '../valley/harbor.ts'
+import { fishRow } from '../valley/walk.ts'
+import { canal } from '../coast.ts'
 import { tour } from '../director/tour.ts'
 
 test('repeated height samples, level town, open water and clear approach', () => {
@@ -208,5 +210,19 @@ test('water drift closes on the flight and on the full train lap', () => {
   const range = (x, z) => data[4*(Math.floor((z+180)/2)*width + Math.floor((x+216)/2))]
   for (const [x, z] of waterside) if (elevation(x, z) > -7.9) assert.equal(range(x, z), 0, `Terrace ${x}, ${z}`)
   assert.ok(range(57, 190) > 30)
+  part.dispose()
+})
+
+test('water highlights stand under the piers, sheds and canal bridge that were built', () => {
+  const scene = new Scene()
+  const part = createEnvironment({ scene, seed: 1225, clock: { time: 0 } }, 'low')
+  const lights = scene.children[0].children.find(o => o.material.uniforms?.sources).material.uniforms.sources.value
+  const nearest = (x, z) => Math.min(...lights.map(l => Math.hypot(l.x - x, l.z - z)))
+  for (const { x, length } of docks) assert.ok(nearest(x, landing(x) + 13.1 + length) < .1, `Pier ${x}`)
+  for (const [x, z, s] of waterside) assert.ok(nearest(x, z) < 5.5 * s, `Cabin ${x}`)
+  for (const [x, z, , s] of fishRow) assert.ok(nearest(x, z) < 5.5 * s, `Fish shed ${x}`)
+  const { west, east } = canal(85)
+  assert.equal(lights.filter(l => l.z < 90 && l.x > west && l.x < east).length, 4)
+  for (const light of lights) assert.ok(light.y > 0 && light.y < 13)
   part.dispose()
 })

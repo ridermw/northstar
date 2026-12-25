@@ -241,6 +241,9 @@ test('the north-east cove stays open while the streets around it remain', () => 
       }
     }
     assert.ok(houses.some(h => h.z < -60 && h.x > 30 && h.x < 76))
+    // Later buildings check the water themselves, even beside a flooded host.
+    const wet = { ...houses[0], x: 150, z: -40 }
+    assert.ok([...marketLots([wet]), ...annexLots([...houses, wet], seed)].every(clearOfInlet))
   }
 })
 

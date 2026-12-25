@@ -104,6 +104,7 @@ test('optional scenery tolerates missing models and never suspends a lantern wit
   assert.equal(scene.children[0].children.length,0)
   empty.dispose(); low.dispose()
   const populated=createProps(ctx,{rocks:[fixture],lantern:[fixture],crate:[fixture]})
+  assert.deepEqual(scene.children[0].children.map(m=>m.renderOrder),[0,1,2])
   assert.ok(scene.getObjectByName('Shipping crates').count>scene.getObjectByName('Freight lanterns').count)
   assert.equal(scene.getObjectByName('Snow-covered ledges').count,scatterOutcrops(ctx.seed).length)
   populated.dispose()

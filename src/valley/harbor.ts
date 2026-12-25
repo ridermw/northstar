@@ -2,10 +2,11 @@ import * as T from 'three'
 import { randomStream } from '../town/layout.ts'
 import type { Pine } from './pines.ts'
 import { trimSubmerged } from './land.ts'
+import { portDistance } from '../coast.ts'
 
 export const docks = [
   {x:-140, length:23}, {x:-98, length:30}, {x:-50, length:17},
-  {x:46, length:25}, {x:113, length:19}, {x:155, length:29},
+  {x:58.5, length:22}, {x:113, length:19}, {x:155, length:29},
 ]
 
 export function quayEdge(i:number) {
@@ -21,8 +22,8 @@ export function landing(x:number) {
 export const waterside = [
   [-175,135,.98,-.31], [-162,143,.79,.23],[-124,134,1.04,.41], [-113,139,.71,.34],
   [-85,135,.99,.31],[-73,142,.89,.7],[-65,132,.72,.43], [-34,126,.83,.58],
-  [-23,137,1.13,.07],[-8,135,.74,.17],[7,138,.86,-.24],[20,149,.77,-.1],
-  [21,133,.99,.08], [68,132,.92,-.37],[79,142,1.13,-.24],[96,137,.85,-.37],
+  [-23,137,1.13,.07],[-8,135,.74,.17],[-2,148,.78,-.24],
+  [70,132,.83,-.37],[79,142,1.13,-.24],[96,137,.85,-.37],
   [132,133,.95,.21],[143,142,.82,-.06],[175,142,1.09,-.28],
 ]
 
@@ -42,7 +43,8 @@ export function elevation(x:number,z:number) {
     y=Math.max(y,level-(level+13)*rise)
   }
   y=Math.min(y,-.65)
-  return T.MathUtils.lerp(-12,y,T.MathUtils.smoothstep(dockGap,4.5,9))
+  const cutting=T.MathUtils.smoothstep(portDistance(x,z),-1,4)
+  return T.MathUtils.lerp(-12,y,T.MathUtils.smoothstep(dockGap,4.5,9)*(1-cutting))
 }
 
 export function harbor(seed:number, trees:Pine[]) {

@@ -1,5 +1,6 @@
 import * as T from 'three';
-import { Model, type Point } from './model.ts';
+import { Model, shadow, type Point } from './model.ts';
+import { eyes } from './eyes.ts';
 import { dust, fleece, knit, piping, sweep } from './tailor.ts';
 
 const coat = knit(0x0d6757), trim = 0xffbb42, lining = 0xffe3ad, leather = 0x54272a;
@@ -83,16 +84,19 @@ function hat(head: Model) {
   }
 }
 
-function face(m: Model, eyes: Model) {
+function face(m: Model, lids: Model, pupils: Model) {
   const hair = 0x462229;
   m.ball(0xc46944, [0, .9, .014], .189, .177, .175, 22);
   m.ball(hair, [0, .913, -.079], .199, .18, .152, 18);
   for (const s of [-1, 1]) {
     m.ball(0xe47851, [.107 * s, .878, .15], .057, .042, .025, 14);
-    eyes.ball(0xffdfae, [.076 * s, -.004, .172], .033, .036, .012, 14);
-    eyes.ball(0x311b23, [.076 * s + .005, 0, .178], .026, .035, .014, 14);
-    eyes.ball(0xfff9f0, [.076 * s - .003, .012, .192], .008);
-    eyes.ball(0xd18b47, [.076 * s + .013, -.016, .191], .004);
+    const x = .076 * s;
+    lids.ball(0xffdfb6, [x, 0, .171], .034, .032, .013, 14);
+    lids.curve(hair, .004, [x - .034, .004, .173], [x, .031, .178], [x + .033, .006, .173]);
+    pupils.ball(0x432523, [x, 0, .178], .025, .028, .012, 14);
+    pupils.ball(0x241821, [x, .001, .183], .019, .023, .009, 12);
+    pupils.ball(0xfff9f0, [x - .005, .011, .192], .007);
+    pupils.ball(0xd18b47, [x + .01, -.012, .191], .004);
     m.curve(hair, .008, [.041 * s, .974, .171], [.083 * s, .982, .155], [.111 * s, .972, .138]);
     m.ball(hair, [.156 * s, .988, .08], .048, .073, .054, 12, -.39 * s);
     m.ball(hair, [.16 * s, .843, -.042], .051, .076, .091, 14, .33 * s);
@@ -123,10 +127,10 @@ function mittens(m: Model) {
     m.ball(coat, elbow, .075);
     m.rod(coat, elbow, hand, .069, .055, 14);
     m.rod(trim, along(.473), along(.532), .068, .068, 12);
-    m.rod(sherpa, along(.544), along(.734), .073, .07, 14);
+    m.rod(sherpa, along(.529), along(.681), .07, .067, 14);
     m.ball(knit(0xee8d24), hand, .058, .077, .073, 14);
     m.ball(saffron, [hand[0] + side * .011, hand[1] + .023, hand[2] + .015], .053, .062, .072, 14);
-    m.ball(saffron, [hand[0] - side * .029, hand[1] + .016, hand[2] - .085], .04, .052, .032, 12);
+    m.ball(saffron, [hand[0] - side * .025, hand[1] + .016, hand[2] - .091], .04, .052, .032, 12);
     m.curve(0xffde8a, .004, [hand[0] + .033 * side, hand[1] + .059, hand[2] - .026],
       [hand[0] + .063 * side, hand[1] + .016, hand[2] + .007],
       [hand[0] + .048 * side, hand[1] - .015, hand[2] + .037]);
@@ -134,19 +138,25 @@ function mittens(m: Model) {
 }
 
 export function makeCourier(parent: T.Group, material: T.Material) {
-  const body = new Model(), head = new Model(), sleeves = new Model(), eyes = new Model();
+  const body = new Model(), head = new Model(), sleeves = new Model(), lids = new Model(), pupils = new Model();
   uniform(body);
-  face(head, eyes);
+  face(head, lids, pupils);
   mittens(sleeves);
   const courier = new T.Group();
   courier.name = 'Courier';
   parent.add(courier);
   // Pivot at the shoulder line. The grip stays level as the hips shift under it.
   const torso = body.mesh('Courier coat', material, courier, [0, .683, 0]);
+  shadow(torso.geometry, [0, .696, .094], [.23, .124, .22], .43);
+  shadow(torso.geometry, [-.203, .457, -.062], [.122, .156, .175], .36);
   torso.geometry.translate(0, -.683, 0);
   const messenger = head.mesh('Courier head', material, torso);
+  shadow(messenger.geometry, [0, 1, .119], [.266, .139, .161], .5);
+  shadow(messenger.geometry, [0, .776, .016], [.2, .122, .212], .38);
   messenger.geometry.translate(0, -.785, 0);
   const arms = sleeves.mesh('Courier sleeves', material, courier, [0, .683, 0]);
-  const glance = eyes.mesh('Courier gaze', material, messenger, [0, .146, 0]);
+  shadow(arms.geometry, [-.17, .179, .33], [.102, .119, .112], .63);
+  shadow(arms.geometry, [.128, .179, .277], [.099, .104, .092], .56);
+  const glance = eyes('Courier gaze', messenger, material, [0, .144, 0], lids, pupils, .008);
   return { courier, torso, messenger, arms, glance };
 }

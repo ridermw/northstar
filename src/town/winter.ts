@@ -14,12 +14,42 @@ function groundPatch(warm: boolean) {
     const alpha = warm ? Math.max(0, 1 - Math.hypot(u, v)) ** 2 : falloff ** 2
     pixels.set([255, 255, 255, Math.round(alpha * 255)], (64 * y + x) * 4)
   }
-  return new T.MeshBasicMaterial({
+  const material = new T.MeshBasicMaterial({
     map: texture(pixels, 64, 64), transparent: true, depthWrite: false,
-    opacity: warm ? 0.48 : 0.86, fog: !warm,
+    opacity: warm ? 0.95 : 0.86, fog: !warm,
     blending: warm ? T.AdditiveBlending : T.NormalBlending,
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   })
+  if (warm) unevenPool(material)
+  return material
+}
+
+// Trodden snow and rough walls break lamplight into uneven pools: a small pale
+// core near the source, then an amber skirt whose edge wanders. World-space
+// variation keeps neighbouring pools from repeating the same oval.
+function unevenPool(material: T.MeshBasicMaterial) {
+  material.customProgramCacheKey = () => 'town-light-pool'
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 ground;\nvarying float wall;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        ground = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+        wall = 1.0 - abs(normalize(instanceMatrix[1].xyz).y);`)
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 ground;\nvarying float wall;')
+      .replace('#include <map_fragment>', `
+        vec2 q = vMapUv * 2.0 - 1.0;
+        vec2 g = vec2(ground.x * 0.8 + ground.z * 0.6, ground.z * 0.8 - ground.x * 0.6 + ground.y * 0.9);
+        vec2 drift = vec2(sin(g.y * 0.47 + 1.3 * sin(g.x * 0.31)), sin(g.x * 0.53 + 1.1 * sin(g.y * 0.37 + 2.0)));
+        // Masonry takes a smooth wash; ripples there would read as stripes.
+        drift *= 1.0 - wall;
+        float edge = max(abs(q.x), abs(q.y));
+        float r = length(q + 0.17 * drift * (1.0 - edge));
+        float skirt = pow(max(0.0, 1.0 - r), 2.0);
+        float core = pow(max(0.0, 1.0 - 2.1 * r), 2.0);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(1.0, 1.12, 1.3), core);
+        diffuseColor.a *= (0.62 * skirt + 1.05 * core) * (0.92 + 0.3 * drift.x * drift.y) * mix(1.0, 0.6, wall);`)
+  }
 }
 
 function chimneySmoke(time: T.IUniform<number>) {
@@ -120,6 +150,12 @@ export class Winter {
     face.put(this.pool, 0xffc077, x, 1.3, 0.063, w * 0.52, 1, 5, 0, Math.PI / 2)
     face.light(x, 0.52, 0.73, 2.6)
     this.spill(face, x, 0.76, w + 1.3, 6.4)
+  }
+
+  // One even wash across a whole facade: light returned by the snowy square.
+  flood(face: Frame, w: number, height: number) {
+    face.put(this.pool, 0xd18a4a, 0, height * 0.3, 0.05, w, 1, height * 1.35, 0, Math.PI / 2)
+    face.put(this.pool, 0xffb468, 0, 2.2, 0.06, w * 0.92, 1, 8, 0, Math.PI / 2)
   }
 
   chimney(f: Frame, height: number, factory: boolean) {

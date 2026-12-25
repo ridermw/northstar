@@ -1,6 +1,8 @@
 import * as T from 'three'
 import type { Context, Part } from './core/types'
 import { docks, elevation, landing, quayEdge, waterside } from './valley/harbor'
+import { portDistance } from './coast'
+import { buildCanal } from './valley/canal'
 
 // Each batch uses one geometry and material, including the light cast onto the snow.
 export function createWaterfront({ scene }: Context): Part {
@@ -47,14 +49,15 @@ export function createWaterfront({ scene }: Context): Part {
     caps.place(x,y+4.3*s,z,.83*s,.44*s,.83*s,iron)
     caps.place(x,y+4.37*s,z,.75*s,.39*s,.75*s,snow)
     lights.push(x,y+3.8*s,z)
-    if(y===0) pools.place(x,.075,z,14,.1,14,0xffb441)
+    if(y===0 && portDistance(x,z)<-4) pools.place(x,.075,z,14,.1,14,0xffb441)
   }
   for(let i=0;i<28;i++) {
     const angle=2*Math.PI*(i+.5)/28
     lamp(Math.cos(angle)*52,0,Math.sin(angle)*52)
   }
   for(const sign of [-1,1]) for(let i=62;i<110;i+=14) {
-    lamp(sign*i,0,sign*3.8,.84); lamp(-sign*3.8,0,sign*i,.84)
+    lamp(sign*i,0,sign*3.8,.84)
+    if(portDistance(-sign*3.8,sign*i)<-2)lamp(-sign*3.8,0,sign*i,.84)
   }
   // The branches overhang the snow. There is deliberately no platform at the trunk.
   for(let i=0;i<15;i++) {
@@ -69,6 +72,7 @@ export function createWaterfront({ scene }: Context): Part {
   pools.place(1.8,.009,25.6,11,.1,9,0x98562e)
   for(let i=-15;i<=15;i++) {
     const x=12*i
+    if(portDistance(x,116)>0)continue
     const lip=quayEdge(i), depth=lip-113
     solid.place(x,-4.7,113+depth/2,12,9.2,depth,0x5b5b68)
     solid.place(x,-.05,113+depth/2,12,.2,depth+.1,snow)
@@ -98,7 +102,7 @@ export function createWaterfront({ scene }: Context): Part {
   }
   for (const [x,z,s] of waterside) {
     const y=elevation(x,z)+.46
-    if((x>0 && x<10)||x===20||x<-155||x===-73||x===79) {
+    if(x===-2||x<-155||x===-73||x===79) {
       const end=z+9*s
       solid.place(x,y-.2,end,10*s,.54,7.5*s,plank)
       solid.place(x,y+.1,end,10*s,.1,7.5*s,snow)
@@ -144,6 +148,7 @@ export function createWaterfront({ scene }: Context): Part {
       solid.place(bx+s*1.98,-6,bz,.09,.08,10.2,iron)
     }
   }
+  buildCanal(solid.place,poles.place,bulb.place,lamp,lights)
   const haloShape=new T.BufferGeometry()
   haloShape.setAttribute('position',new T.Float32BufferAttribute(lights,3))
   const haloMaterial=new T.PointsMaterial({color:0xff992f,map:lightMap,transparent:true,blending:T.AdditiveBlending,

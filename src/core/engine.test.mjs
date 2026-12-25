@@ -21,7 +21,7 @@ test('no modules: default camera, fallback scene and resize without extra frames
   assert.equal(ctx.seed, 1225)
   assert.equal(scene.fog, null)
   assert.deepEqual(camera.position.toArray(), [0, 58, 410])
-  assert.deepEqual([camera.fov, camera.near, camera.far], [36, 0.12, 3200])
+  assert.deepEqual([camera.fov, camera.near, camera.far], [36, 0.5, 3200])
   const target = new Vector3(0, 12, 0).sub(camera.position).normalize()
   assert.ok(camera.getWorldDirection(new Vector3()).distanceTo(target) < 1e-10)
   const stop = run(ctx, {}, assert.fail)

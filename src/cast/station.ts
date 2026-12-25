@@ -23,6 +23,8 @@ interface Passenger {
   yaw: number;
   phase: number;
   tempo: number;
+  neighbour: number;
+  delay: number;
 }
 
 function traveller(style: number) {
@@ -112,16 +114,22 @@ export function createPassengers(ctx: Context): Part {
         shadows.setMatrixAt(shadows.count++, matrix.makeScale(1.04, 1, .67).setPosition(x - .31, .004, z));
         x += .59;
       }
-      const z = .43 * (random() - .5);
+      // Keep the same longitudinal gaps while alternating a front rank of
+      // greeters and a recessed knot of travellers around the cases.
+      const knot = Math.sin(start * .73 + i * 1.37);
+      const z = .267 * knot + .086 * (random() - .5);
       const choice = Math.floor(random() * styles.length);
       const wardrobe = choice === previous ? (choice + 2) % styles.length : choice;
       previous = wardrobe;
       const side = styles[wardrobe] === 0 ? 1 : styles[wardrobe] === 4 ? -1 : 0;
       const body = bodies[wardrobe];
-      const height = random() < .21 ? .75 + .11 * random() : .94 + .19 * random();
+      const height = random() < .23 ? .71 + .13 * random() : .909 + .264 * random();
       const width = Math.min(1.03, height * (.9 + .19 * random()));
       people.push({ x, z, side, height, width, body, slot: body.count++, hand: side ? hands.count++ : -1,
-        yaw: Math.PI + .43 * (random() - .5), phase: 2 * Math.PI * random(), tempo: 1.81 + 1.14 * random() });
+        neighbour: i % 2 ? .56 : -.56, delay: 2.2 * knot + i % 3,
+        yaw: Math.PI + .48 * (random() - .5), phase: 2 * Math.PI * random(), tempo: 1.81 + 1.14 * random() });
+      const shade = .87 + .17 * Math.sin(x * 2.31);
+      body.setColorAt(body.count - 1, new T.Color(shade * (1 + knot * .18), shade, shade * (1 - .25 * knot)));
       shadows.setMatrixAt(shadows.count++, matrix.makeScale(1.08 * width, 1, .84 * width).setPosition(x, .004, z));
       x += 1.12 + .36 * random();
     }
@@ -132,17 +140,20 @@ export function createPassengers(ctx: Context): Part {
     // Watch the locomotive approach from the east, not the moving camera.
     const engine = trainPose(t).position;
     for (const p of people) {
-      const distance = engine.x - p.x;
+      const distance = engine.x - p.x + p.delay;
       const attention = engine.z < -240 ? 1 - T.MathUtils.smoothstep(Math.abs(distance), 10, 32) : 0;
       const beat = p.phase + p.tempo * t;
-      const yaw = p.yaw - .38 * attention * Math.tanh(distance / 8) + .089 * Math.sin(.63 * beat);
+      const chat = p.neighbour * (.67 + .33 * Math.sin(.51 * beat)) * (1 - attention);
+      const yaw = p.yaw + chat - .5 * attention * Math.tanh(distance / 8) + .072 * Math.sin(.63 * beat);
       const c = p.width * Math.cos(yaw), s = p.width * Math.sin(yaw);
       const lean = .043 * Math.sin(beat), nod = .025 * Math.cos(1.27 * beat);
       matrix.set(c, lean, s, p.x, 0, p.height, 0, 0, -s, nod, c, p.z, 0, 0, 0, 1);
       p.body.setMatrixAt(p.slot, matrix);
       if (p.side) {
         const wave = Math.sin(2.36 * beat + .51 * Math.sin(beat));
-        const angle = -2.51 + attention * (2.09 + .435 * wave);
+        const pause = .5 + .5 * Math.cos(.62 * beat);
+        const raised = attention * (.47 + .53 * pause);
+        const angle = -2.61 + raised * (2.31 + .39 * wave);
         elbow.makeRotationZ(p.side * angle).setPosition(.223 * p.side, .742, .105);
         hands.setMatrixAt(p.hand, matrix.multiply(elbow));
       }

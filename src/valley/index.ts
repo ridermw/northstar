@@ -7,7 +7,7 @@ import { bridgeDistance, channel, riverbank, shoreMesh, westHill } from './land.
 import { makePines, type Pine } from './pines.ts'
 import { elevation, harbor, waterside } from './harbor.ts'
 import { inletDistance } from '../coast.ts'
-import { path, shelteredTrees, winterWalk } from './walk.ts'
+import { fishRow, path, shelteredTrees, winterWalk } from './walk.ts'
 
 const snow = 0xe0ebfa, slate=0x253044, timber=0x482324
 export const huts = [
@@ -15,48 +15,80 @@ export const huts = [
   [153,255,.92,-.42],[123,205,.92,-.15],[134,219,.77,.35],
   [90,321,.82,-.46],[-27,301,.71,.22],[3,302,.87,.5],
   [147,236,.89,-.45],[34,265,.7,-.19],
+  [112.7,199.2,.72,-.48],[132,198,.84,-.22],[142.4,204,1.04,-1.11],
+  [143.5,217,.8,-.23],[147.6,246,.69,-.22],[132,185,.79,-.33],
   [-49,239,.7,.64],[-16,226,.91,-.2],[-61,282,.73,-.5],[-39,288,.82,.16],
 ]
 
 // Cabin foundations extend into the drifts on the downhill side of each site.
 function cabin(b: Batch, x:number, y:number, z:number, scale:number, yaw:number) {
   const c=Math.cos(yaw),s=Math.sin(yaw)
+  const style=Math.floor(Math.abs(1.3*x-z*.47))%5
+  const lean=style===3?.72:style===0?-.48:0
+  const pitch=[.77,.91,.68,.76,.83][style]
+  const rise=4.1*Math.tan(pitch)
   function box(hex:number,dx:number,dy:number,dz:number,w:number,h:number,d:number,roll=0,lit=false) {
     b.box(hex,x+scale*(dx*c+dz*s),y+scale*dy,z+scale*(dz*c-dx*s),w*scale,h*scale,d*scale,yaw,roll,lit)
   }
-  box(0x494352,0,-4.6,0,8.3,10,10.3)
-  const tint=[0x944c36,0x704033,0x32424c,0x7a3622,0xceac7e][Math.floor(Math.abs(x))%5]
+  const onPiles=fishRow.some(([px,pz])=>x===px && z===pz)
+  if(!onPiles) box(0x494352,0,-4.6,0,8.3,10,10.3)
+  else {
+    box(timber,0,.12,0,8.4,.49,10.45)
+    for(const dx of [-3.92,0,3.92])for(const dz of [-4.91,4.91]) {
+      box(0x3a2927,dx,-4.5,dz,.42,9.25,.42)
+    }
+  }
+  const tint=[0x983f2d,0x714537,0x315560,0x842e26,0xc19565][style]
   box(tint,0,3.34,0,8,6,10)
   box(timber,0,3.1,0,8.3,.21,10.25)
+  const ridge=6.14+rise
   for(const dir of [-1,1]) {
-    box(slate,2.2*dir,8,0,6.55,.4,11.6,-dir*.8)
-    box(snow,2.2*dir,8.43,0,6.63,.53,11.68,-dir*.8)
-    box(timber,dir*3.88,3,0,.24,6,10.3)
+    const run=4.1-dir*lean, angle=Math.atan2(rise,run), length=Math.hypot(run,rise)
+    const roofX=lean+dir*(run/2+.28), roofY=ridge-rise/2-.28*Math.tan(angle)
+    box(slate,roofX,roofY,0,length+.88,.37,11.6,-dir*angle)
+    box(snow,roofX,roofY+.43,0,length+.94,.5,11.68,-dir*angle)
+    // The post projects 6 cm past the siding. Flush faces flicker on descent.
+    box(timber,dir*3.88,3,0,.36,6,10.3)
     box(timber,dir*4.14,5.91,0,.49,.27,11.22)
     for (const side of [-1,1]) {
-      box(timber,2*dir,8,5*side,5.3,.23,.2,-dir*.8)
+      box(timber,roofX,roofY,5.68*side,length+.87,.24,.19,-dir*angle)
       for (const level of [1.64,4.46]) {
         box(timber,2.02*dir,level,5.02*side,1.79,1.92,.19)
-        const lit=Math.cos(x*level+dir*side) > -.72
+        const lit=Math.cos(x*level+dir*side) > (onPiles?-.24:-.72)
         box(lit?level>3?0xf5a654:0xffd393:0x252d3a,2.02*dir,level,5.15*side,1.47,1.56,.12,0,lit)
         box(timber,2.02*dir,level,5.26*side,.09,1.62,.08)
         box(timber,2.02*dir,level+.18,5.26*side,1.52,.08,.08)
         box(snow,2.02*dir,level-.87,5.26*side,1.75,.16,.29)
-        box(0xffcb77,4.03*dir,level,2.52*side,.08,1.43,1.22,0,true)
+        const luminous=onPiles ? dir*side>0 || level<3 : dir*side>0 || style!==2 || level>3
+        box(luminous?0xffcb77:0x302d34,4.03*dir,level,2.52*side,.08,1.43,1.22,0,luminous)
+        box(timber,4.1*dir,level+.03,2.52*side,.06,.1,1.31)
       }
     }
   }
-  box(tint,0,6.22,0,5.71,5.71,9.96,Math.PI/4)
-  box(0xffb259,0,7.33,0,1.14,1.39,10.02,0,true)
+  // Successively shorter courses fill the gable all the way up to the ridge.
+  for(let i=0;i<10;i++) {
+    const t=(i+.5)/10
+    box(i%3===1?0x562c25:tint,t*lean,6.14+rise*t,0,8.13*(1-t),rise*.1,9.96)
+  }
+  for(const dx of style%2?[-.7,.7]:[0]) {
+    box(timber,lean*.48+dx,7.34,0,1.26,1.61,10.09)
+    box(style===2?0xffdb93:0xffb259,lean*.48+dx,7.34,0,.98,1.31,10.17,0,true)
+  }
   box(timber,0,1.68,5.12,1.59,2.79,.24)
   box(0xffbf70,0,2.24,5.27,.93,.87,.1,0,true)
   box(0xd5e3f5,0,3.04,5.48,2.55,.17,.99)
-  box(0x6d4031,-2.7,9,2.7,1.17,5,1.24)
-  box(snow,-2.7,11.6,2.7,1.38,.35,1.42)
+  const flue=style%2?-2.55:2.27
+  box(0x6d4031,flue,ridge-1.35,2.7,1.17,5,1.24)
+  box(snow,flue,ridge+1.2,2.7,1.38,.35,1.42)
+  if(style===1 || style===4) {
+    box(timber,0,3.08,5.74,7.86,.22,1.75)
+    box(0xe7bb87,0,4.05,6.5,7.86,.14,.14)
+    for(let i=-5;i<=5;i++)box(timber,i*.755,3.58,6.5,.11,1.04,.11)
+  }
   if (Math.abs(x)%3!==0) {
     for(let i=-6;i<=6;i++) {
       const t=i/6
-      box(i%4?0xffb354:0xffedb1,t*4.32,9.96-4.48*Math.abs(t),5.71,.16,.17,.15,0,true)
+      box(i%4?0xffb354:0xffedb1,4.43*t+(1-Math.abs(t))*lean,ridge-.26-rise*1.074*Math.abs(t),5.8,.16,.17,.15,0,true)
     }
   }
 }
@@ -83,6 +115,7 @@ export function grove(seed:number) {
   }
   const point=shelteredTrees(seed,huts)
   return [...trees.filter(p=>!path.some(([x,z])=>Math.hypot(x-p.x,z-p.z)<4) &&
+    !(p.x>90 && p.x<129 && p.z>187 && p.z<220 && p.h>9) &&
     !point.some(t=>Math.hypot(p.x-t.x,p.z-t.z)<3.2)),...point]
 }
 
@@ -126,6 +159,7 @@ export function createValley({scene,seed}: Context, low:boolean, bankTrees:Pine[
   }
   for (const [x,z,scale,angle] of huts) litCabin(houses,x,riverbank(x,z)+.54,z,scale,angle)
   for (const [x,z,scale,angle] of waterside) litCabin(houses,x,elevation(x,z)+.37,z,scale,angle)
+  for (const [x,z,y,scale,angle] of fishRow) litCabin(houses,x,y,z,scale,angle)
   chapelOnPoint(houses,windows)
   winterWalk(houses,windows)
   group.add(westHill(seed,trees,houses,litCabin), snowRocks(seed), lanterns(windows,seed))

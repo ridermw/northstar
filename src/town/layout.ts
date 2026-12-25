@@ -110,7 +110,7 @@ export function marketLots(houses: Footprint[]) {
     const halfZ = 3 * Math.abs(s) + 2.23 * Math.abs(c)
     for (const r of [58.4, 59.2, 60.5, 62, 63.5, 65, 66.5]) {
       const stall = { x: -s * r, z: -c * r, halfX, halfZ, yaw }
-      if (!clearOfRoutes(stall) || occupied.some(b => overlaps(b, stall))) continue
+      if (!clearOfRoutes(stall) || !clearOfInlet(stall) || occupied.some(b => overlaps(b, stall))) continue
       stalls.push(stall)
       occupied.push(stall)
       degrees += 6.5
@@ -130,7 +130,7 @@ export function annexLots(houses: House[], seed: number) {
   const occupied: Footprint[] = [hall, chapel, ...houses, ...marketLots(houses)]
   const wings: Annex[] = []
   function place(wing: Annex) {
-    if (!clearOfRoutes(wing) || wing.z + wing.halfZ > 108 || wing.z - wing.halfZ < -118 ||
+    if (!clearOfRoutes(wing) || !clearOfInlet(wing) || wing.z + wing.halfZ > 108 || wing.z - wing.halfZ < -118 ||
         occupied.some(lot => !wing.hosts.some(host => host === lot) && overlaps(lot, wing))) return
     occupied.push(wing)
     wings.push(wing)

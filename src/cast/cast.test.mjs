@@ -67,6 +67,7 @@ test('a few households wave while others turn to the handoff or continue chattin
   assert.ok(delivery.looking < .8 * delivery.nearby && delivery.unique > .5 * delivery.nearby);
   assert.ok(delivery.raised > 2 * before.raised && delivery.raised < delivery.greeters / 2);
   assert.deepEqual(count(60), delivery);
+  assert.deepEqual(count(150), delivery);
   for (const mesh of root.children) { mesh.dispose(); mesh.geometry.dispose(); }
   cloth.dispose();
 });
@@ -121,6 +122,7 @@ test('one identity and outfit survive all LOD transitions and seeking', () => {
   }
   assert.notDeepEqual(pose(4, 0, 61), near);
   assert.deepEqual(pose(4, 0, 60), near);
+  assert.deepEqual(pose(4, 0, 150), near);
   dispose();
   assert.equal(scene.children.length, 0);
 });
@@ -260,6 +262,28 @@ test('courier delivers the parcel without a jump at the glove and repeats the po
   dispose();
 });
 
+test('the courier checks the grip before Santa reads the tag, without translating either eye socket', () => {
+  const { scene, update, dispose } = setup();
+  const courier = scene.getObjectByName('Courier gaze'), santa = scene.getObjectByName('Santa gaze');
+  function focus(t) {
+    update(t, 0);
+    return [courier, santa].map(eye => {
+      const shift = eye.geometry.morphAttributes.position[1];
+      const iris = shift.count - 1;
+      const v = new T.Vector3();
+      eye.getVertexPosition(0, v);
+      assert.equal(v.y, eye.geometry.attributes.position.getY(0));
+      eye.getVertexPosition(iris, v);
+      return v.y - eye.geometry.attributes.position.getY(iris);
+    });
+  }
+  const grip = focus(58.75), tag = focus(60);
+  assert.ok(grip[0] < 0 && tag[0] > .004);
+  assert.ok(tag[1] < -.007 && focus(61.8)[1] > -.003);
+  assert.deepEqual(focus(150), tag);
+  dispose();
+});
+
 test('the parcel has a grip throughout the transfer, clear of faces, curls and sleeves', () => {
   const court = new T.Group();
   const material = new T.MeshLambertMaterial();
@@ -286,13 +310,13 @@ test('the parcel has a grip throughout the transfer, clear of faces, curls and s
       const gap = clearance(part);
       assert.ok(gap > 0, `${part} intersects at ${t}s by ${-gap} m`);
     }
-    // Allow a centimetre of compression where a wool mitten holds the paper.
+    // Only the soft nap should compress into the paper, not the glove body.
     for (const side of [-1, 1]) {
       const gap = clearance('Courier sleeves', side);
-      assert.ok(gap > -.01 && (t > 59 || gap < .006), `courier ${side} at ${t}s: ${gap} m`);
+      assert.ok(gap > -.004 && (t > 59 || gap < .004), `courier ${side} at ${t}s: ${gap} m`);
     }
     const gap = clearance('Parcel glove');
-    assert.ok(gap > -.01 && (t < 59 || gap < .006), `Santa at ${t}s: ${gap} m`);
+    assert.ok(gap > -.004 && (t < 59 || gap < .004), `Santa at ${t}s: ${gap} m`);
   }
   court.traverse(obj => { if (obj.isMesh) obj.geometry.dispose(); });
   material.dispose();

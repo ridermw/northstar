@@ -46,7 +46,7 @@ function litRooms() {
         float lamp = 1.0 - smoothstep(0.0, 0.62, length((vMapUv - vec2(0.28 + 0.44 * room.y, 0.36)) * vec2(0.8, 1.0)));
         float blind = step(0.62, room.y) * smoothstep(-0.01, 0.01, vMapUv.y - 0.35 - 0.5 * room.x);
         float close = (0.62 + 0.85 * lamp) * (1.0 - 0.52 * blind);
-        float distant = 0.3 + 2.9 * room.x * room.x * room.x + 0.4 * room.y;
+        float distant = 0.28 + 2.1 * room.x * room.x * room.x + 0.4 * room.y;
         vec3 hue = mix(vec3(1.0, 0.8, 0.52), vec3(1.0, 1.02, 0.95), smoothstep(0.35, 0.95, room.x));
         diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(close), distant * hue, far), lit);`)
   }
@@ -195,6 +195,10 @@ function street(f: Frame, gables: Batch, hips: Batch, panes: Batch, bricks: Batc
   const wall = stone ? (random() < 0.6 ? 0x8f4a39 : 0x744237) : stucco[Math.floor(random() * stucco.length)]
   const wood = stone ? 0x73392f : oak
   const shop = !factory && !cottage && trim() < 0.41
+  // Eaves, lofts and pools draw on a private stream, so a carpenter's change
+  // here never relights the rest of the town.
+  const own = randomStream(Math.abs(Math.round(x * 131 + z * 7919)) + 17)
+  const overhang = factory ? 0.38 : cottage ? 0.6 + own() * 0.3 : 0.36 + own() * 0.5
   // Warmth follows the lanes: busiest by the square, the two long streets and
   // the quay, with whole households asleep in the blocks behind them.
   const lane = Math.max(Math.exp(-(((Math.abs(x) - 24) / 17) ** 2)), Math.exp(-(((Math.hypot(x, z) - 60) / 17) ** 2)),
@@ -204,9 +208,14 @@ function street(f: Frame, gables: Batch, hips: Batch, panes: Batch, bricks: Batc
   const glassHeight = level * (stone ? 0.66 : 0.42 + trim() * 0.18)
   winter.foundation(f, w, d)
   winter.moonShadow(f, w, d, h + rise * 0.6)
-  // A long faint pool joins the doorsteps into a lit street.
-  winter.spill(f, (craft() - 0.5) * w * 0.5, d / 2 + 3.2, w * (1.9 + craft()), 12 + craft() * 5, asleep ? 0x3a2415 : lane > 0.5 ? 0xf2933f : 0x8a5228)
-  if (!asleep) winter.spill(f, 0, d / 2 + 0.74, shop ? 12 : 7.2, shop ? 13 : 9.4)
+  // Homes leave a modest patch at the step. Shops throw overlapping pools
+  // well into the lane, bright enough to read apart from their windows.
+  winter.spill(f, (craft() - 0.5) * w * 0.5, d / 2 + 3.2, w * (1.9 + craft()), 12 + craft() * 5,
+    asleep ? 0x2a1b12 : shop ? 0xe88a3c : lane > 0.5 ? 0xb06a30 : 0x5e3a20)
+  if (!asleep) winter.spill(f, 0, d / 2 + 0.74, shop ? 9 : 5.4, shop ? 11 : 7, shop ? 0xffb35c : 0xd98a42)
+  if (shop) for (let j = 0; j < 2; j++) {
+    winter.spill(f, (own() - 0.5) * w * 1.3, d / 2 + 2 + own() * 4, 7 + own() * 8, 8 + own() * 7, j ? 0xd97c34 : 0xffa851)
+  }
   f.put(stone ? bricks : f.kit.boxes, wall, 0, h / 2, 0, w, h, d)
   f.box(0x685855, 0, 0.37, 0, w + 0.32, 0.74, d + 0.28)
   for (let n = stone ? floors : 1; n <= floors; n++) {
@@ -220,8 +229,8 @@ function street(f: Frame, gables: Batch, hips: Batch, panes: Batch, bricks: Batc
     axis.put(hips, tint, 0, h + 0.16, 0, span + 1.34, rise, Math.max(w, d) + 1.34)
     f.box(slate, 0, h - 0.21, 0, w + 0.96, 0.42, d + 0.96)
   } else {
-    roof(f, gables, w, d, h, rise, wall, 0.56, tint, ridge)
-    if (!stepped) f.box(tint, ridge, h + rise + 0.51, 0, 0.46, 0.36, d + 1.26)
+    roof(f, gables, w, d, h, rise, wall, overhang, tint, ridge)
+    if (!stepped) f.box(tint, ridge, h + rise + 0.51, 0, 0.46, 0.36, d + overhang * 2 + 0.14)
   }
   const cross = !hipped && !factory && !cottage && !steepleBackdrop && w > 5.8 && craft() < (nearWater ? 0.42 : 0.24)
     ? (nearWater && Math.abs(Math.sin(f.yaw)) > 0.5 ? -Math.sign(Math.sin(f.yaw)) || 1 : craft() < 0.5 ? -1 : 1) : 0
@@ -251,7 +260,7 @@ function street(f: Frame, gables: Batch, hips: Batch, panes: Batch, bricks: Batc
       for (const sign of [-1, 1]) {
         const run = w / 2 - sign * peak
         const pitch = Math.atan2(rise, run), length = Math.hypot(run, rise)
-        front.box(wood, peak + sign * run / 2, h + rise / 2 - 0.17, 0.54, length + 0.28, 0.28, 0.22, -sign * pitch)
+        front.box(wood, peak + sign * run / 2, h + rise / 2 - 0.17, overhang - 0.02, length + 0.28, 0.28, 0.22, -sign * pitch)
       }
       if (trim() < 0.45) {
         front.box(wood, peak, h + rise + 0.09, 0.61, 0.19, 2.55, 0.24)
@@ -264,11 +273,11 @@ function street(f: Frame, gables: Batch, hips: Batch, panes: Batch, bricks: Batc
     if (glow < 0.56) {
       const along = (craft() - 0.5) * d * 0.6
       winter.spill(flank, along, 0.9, 5 + craft() * 5, 5.5, glow < 0.2 ? 0xd9782f : 0x85471f)
-      winter.wash(flank, along, 1.7, 5.2, 5.4, glow < 0.2 ? 0x9a5526 : 0x55301a)
+      winter.wash(flank, along, 1.7, 3.6 + own() * 3.4, 3.8 + own() * 3, lane > 0.5 ? 0xb8652c : glow < 0.2 ? 0x9a5526 : 0x482917)
     }
     if (craft() < 0.5) winter.wash(front, (craft() - 0.5) * w * 0.5, h - 1.3, w * 0.8, 3.2, 0x5e3419)
     // Exposed rafter tails give the nearer eaves a scale you can count.
-    if (!hipped && Math.hypot(x, z - 40) < 95) {
+    if (!hipped && Math.hypot(x, z - 40) < 84) {
       const tails = Math.round(d / 1.7)
       for (let j = 0; j < tails; j++) flank.box(wood, ((j + 0.5) / tails - 0.5) * d, h - 0.36, 0.42, 0.15, 0.2, 0.62)
     }
@@ -288,7 +297,13 @@ function street(f: Frame, gables: Batch, hips: Batch, panes: Batch, bricks: Batc
       for (let j = 0; j < 2 * bays; j++) {
         awning.light(((j + 0.5) / (2 * bays) - 0.5) * d, -0.46, 0.48, 1.24)
       }
-      winter.spill(flank, 0, 1.48, d * 1.47, 9.7)
+      // Light gathers around one or two busy counters, then climbs the wall.
+      winter.spill(flank, 0, 1.48, d * 1.35, 9.7, 0xb86c32)
+      for (let j = 0; j < 2; j++) {
+        const along = (j - 0.5) * d * 0.5 + (own() - 0.5) * d * 0.3
+        winter.spill(flank, along, 1.4 + own() * 1.6, 4 + own() * 4, 6 + own() * 5, 0xffb25a)
+        winter.wash(flank, along, level + 0.5, 3.2 + own() * 3, 3.4 + own() * 2.2, 0xa85c2a)
+      }
     }
     for (let n = 0; n < floors; n++) {
       const y = level * (n + 0.53)
@@ -323,7 +338,18 @@ function street(f: Frame, gables: Batch, hips: Batch, panes: Batch, bricks: Batc
       }
     }
     if (hipped) continue
-    windowPane(front, panes, 0, h + rise * 0.34, 1.36, Math.min(2, rise * 0.45), random, false, dark)
+    // Lofts: one tall light, a squat pair, or a boarded hatch under a hoist.
+    const loft = stepped || rise < 2.8 ? 0 : own(), tall = Math.min(2, rise * 0.45)
+    const under = side * ridge * 0.34
+    if (loft < 0.4) windowPane(front, panes, under, h + rise * 0.34, 1.36, tall, random, false, dark)
+    else if (loft < 0.72) {
+      windowPane(front, panes, under - 0.68, h + rise * 0.27, 0.86, tall * 0.62, random, false, dark)
+      windowPane(front, panes, under + 0.68, h + rise * 0.27, 0.86, tall * 0.62, own, false, dark + 0.2)
+    } else {
+      front.box(paint, under, h + rise * 0.3, 0.08, 1.5, tall * 1.05, 0.16)
+      windowPane(front.at(0, 0, 0.12), panes, under, h + rise * 0.3 + tall * 0.2, 0.7, tall * 0.4, random, false, dark)
+      front.box(wood, under, h + rise * 0.3 + tall * 0.72, overhang * 0.5 + 0.2, 0.2, 0.24, overhang + 0.9)
+    }
     if (!stepped && random() < 0.29) {
       for (let j = -10; j <= 10; j++) {
         const y = h + rise * (1 - Math.abs(j) * 0.1) - 0.35
@@ -337,9 +363,10 @@ function street(f: Frame, gables: Batch, hips: Batch, panes: Batch, bricks: Batc
         if (cross === side) continue
         const run = w / 2 - side * ridge
         const dormer = f.at(ridge, h + rise * 0.22, side * d * at, Math.PI / 2 * side).at(0, 0, run * 0.6)
-        dormer.box(wood, 0, 0.98, 0, 2.16, 1.96, 2.5)
-        roof(dormer, gables, 2.16, 2.5, 1.96, 1.36, wall, 0.26, tint)
-        windowPane(dormer.at(0, 0, 1.25), panes, 0, 1.25, 1.14, 1.28, random, false, dark)
+        const wide = 1.75 + own() * 0.95, tall = 1.75 + own() * 0.4
+        dormer.box(wood, 0, tall / 2, 0, wide, tall, 2.5)
+        roof(dormer, gables, wide, 2.5, tall, wide * (0.42 + own() * 0.42), wall, 0.26, tint)
+        windowPane(dormer.at(0, 0, 1.25), panes, 0, tall * 0.62, wide * 0.53, tall * 0.64, random, false, dark)
       }
     }
   }
@@ -455,6 +482,27 @@ function turret(f: Frame, bricks: Batch, panes: Batch, winter: Winter) {
   winter.spill(f, 0, 0, 9, 9, 0x8d5427)
 }
 
+// Broad steps, four stone columns and a pediment mark the public entrance.
+function civicPorch(f: Frame, gables: Batch, panes: Batch, winter: Winter) {
+  const stone = 0xcdb796
+  for (let i = 0; i < 3; i++) f.box(i % 2 ? 0x9c9287 : 0xb5aca2, 0, 0.12 + i * 0.22, 1.75 - i * 0.22, 7.4 - i * 0.5, 0.24, 3.4 - i * 0.44)
+  for (const x of [-2.75, -1.35, 1.35, 2.75]) {
+    f.box(stone, x, 2.55, 2.4, 0.42, 3.9, 0.42)
+    f.box(0xe0cba8, x, 4.4, 2.4, 0.64, 0.24, 0.64)
+    f.box(0xa08c72, x, 0.78, 2.4, 0.62, 0.3, 0.62)
+  }
+  f.box(stone, 0, 4.78, 1.4, 6.6, 0.52, 2.8)
+  roof(f.at(0, 0, 1.4), gables, 6.6, 2.8, 5.04, 1.5, stone, 0.24, 0xc4d2e6)
+  f.box(0x2a4846, 0, 2.05, 0.1, 2.05, 2.8, 0.18)
+  for (const x of [-0.48, 0.48]) f.put(panes, 0xffca72, x, 2.35, 0.21, 0.7, 1.5, 1)
+  for (const x of [-2.05, 2.05]) {
+    f.put(f.kit.glow, 0xffd58a, x, 3.6, 2.3, 0.36, 0.56, 0.36)
+    f.light(x, 3.6, 2.5, 3.6)
+  }
+  winter.wash(f, 0, 2.4, 6.4, 5, 0xc87a3a)
+  winter.spill(f, 0, 3.4, 10, 9, 0xffb45e)
+}
+
 function clockHall(kit: TownKit, gables: Batch, panes: Batch, bricks: Batch, winter: Winter, random: () => number) {
   const hall = new Frame(kit, -90, 0, -14)
   winter.foundation(hall, 28, 12)
@@ -489,9 +537,17 @@ function clockHall(kit: TownKit, gables: Batch, panes: Batch, bricks: Batch, win
       }
       face.box(0xc4a987, bay * 3.05 + 1.48, 9.9, 0.15, 0.38, 19.8, 0.64)
       face.box(0x96734f, bay * 3.05 + 1.48, 18.66, 0.23, 0.72, 0.51, 0.76)
-      if (bay % 2 === 0) winter.uplight(face, bay * 3.05, 6.1, 19.2)
     }
     for (let floor = 1; floor <= 4; floor++) face.box(0xac886a, 0, 4.7 * floor + 0.22, 0, 28.5, 0.38, 0.87)
+    winter.flood(face, 28, 20)
+    for (const x of [-9.15, -3.05, 3.05, 9.15]) winter.spill(face, x, 2, 10 + 2 * Math.sin(x), 9.5 + 1.5 * Math.cos(x * 2), 0xe08a42)
+    // Long town banners hang from the pilasters either side of the entrance.
+    if (sign === 1) for (const x of [-4.57, 4.57]) {
+      face.box(0x7a2427, x, 12.6, 1.02, 1.05, 6.2, 0.08)
+      face.box(brass, x, 15.8, 1.04, 1.4, 0.16, 0.2)
+      face.box(brass, x, 13.4, 1.08, 0.5, 0.5, 0.06, Math.PI / 4)
+      face.box(brass, x, 9.6, 1.06, 1.05, 0.18, 0.1)
+    }
     const pediment = face.at(0, 19.56, -1.49)
     pediment.box(0xb28762, 0, 1.11, 0, 8, 2.22, 4.91)
     roof(pediment, gables, 8, 4.91, 2.22, 8.4, 0xb08a66, 0.46, 0xb9c6db)
@@ -532,7 +588,6 @@ function clockHall(kit: TownKit, gables: Batch, panes: Batch, bricks: Batch, win
     clock.put(kit.brass, brass, 0, 0, 0.3, 0.39, 0.39, 0.29)
     for (let j = -7; j <= 7; j++) facade.light(j * 0.55, 29.38, 0.88, 1.6)
     for (const side of [-1, 1]) {
-      if (i !== 3) winter.uplight(facade, side * 2.03, 4.12, 23.5)
       facade.box(0xe0bf8e, side * 3.85, 14.5, 0, 1.02, 29, 0.74)
       facade.box(0xc8ad7f, side * 3.72, 27.88, 0.24, 0.82, 1, 0.5)
       facade.put(kit.glow, 0xffca74, side * 3.64, 27.84, 0.54, 0.4, 0.6, 0.41)
@@ -541,10 +596,12 @@ function clockHall(kit: TownKit, gables: Batch, panes: Batch, bricks: Batch, win
       windowPane(facade, panes, side * 1.11, 19, 1.13, 3.2, random)
     }
     if (i !== 3) {
-      for (const y of [5, 11]) windowPane(facade, panes, 0, y, 1.55, 3.15, random, true)
+      winter.flood(facade, 8.2, 24)
+      for (const y of [i ? 5 : 7.6, i ? 11 : 12.2]) windowPane(facade, panes, 0, y, 1.55, 3.15, random, true)
       winter.spill(facade, 0, 1.5, 11, 13)
     }
   }
+  civicPorch(tower.at(0, 0, 4), gables, panes, winter)
   // A copper belfry stands clear of the four snow-capped corner pinnacles.
   tower.put(kit.needles, 0x162b38, 0, 31.92, 0, 11, 4.2, 11)
   tower.box(0xdbe9fb, 0, 32.03, 0, 5.61, 0.28, 5.61)

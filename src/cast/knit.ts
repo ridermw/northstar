@@ -31,11 +31,11 @@ export function dress(court: T.Group, base: T.MeshLambertMaterial) {
         vec3 fiber = (boucle ? texture2D(woolNormal, st).xyz : texture2D(normalMap, st).xyz) * 2.0 - 1.0;
         vec2 arm = boucle ? texture2D(woolArm, st).rg : texture2D(fleeceArm, st).rg;
         float luma = dot(albedo, vec3(.2126, .7152, .0722));
-        float grain = boucle ? .54 * (luma - .29) : 6.8 * (luma - .067);
+        float grain = boucle ? .63 * (luma - .31) : 7.75 * (luma - .072);
         float nap = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 2.0);
-        float light = 1.0 + grain + .58 * (arm.r - .94) + nap * arm.g * .34;
-        diffuseColor.rgb *= clamp(light, .6, 1.38);
-        fiber.xy *= boucle ? .61 : .78;
+        float light = .98 + grain + .7 * (arm.r - .94) + nap * arm.g * .26;
+        diffuseColor.rgb *= clamp(light, .58, 1.32);
+        fiber.xy *= boucle ? .72 : .82;
         normal = normalize(tbn * fiber);
       }
     `);

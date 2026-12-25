@@ -252,11 +252,19 @@ function compassStar(kit: TownKit) {
   for (const z of [-0.4, 0.4]) kit.light(0, 79.7, z, 15.5)
 }
 
-// Nearly straight sides and a flared skirt. Keeping the upper half slender makes
-// the base read broad without leaving the 18 m reserve.
+// An old alpine fir: broad shoulders through the middle, a rounded taper to the
+// leader and the skirt at the edge of the 18 m reserve.
 export function spread(y: number) {
   const t = Math.min(1, y / 79)
-  return 0.35 + 14.9 * (1 - t) ** 1.02 + 1.95 * Math.max(0, 1 - y / 17) ** 1.6
+  return 0.35 + 16.5 * (1 - t) ** 0.8 + 0.35 * Math.max(0, 1 - y / 17)
+}
+
+// Great limbs push out on different sides at different heights, with hollows
+// between them. Boughs and light strings share this outline.
+function limb(angle: number, y: number) {
+  const free = Math.min(1, spread(y) / 7) * Math.min(1, y / 9)
+  return free * (0.85 * Math.sin(2 * angle + y * 0.17) + 0.7 * Math.sin(3 * angle - y * 0.29 + 1.3)
+    + 0.55 * Math.sin(y * 0.61 + 1.7 * Math.sin(angle + 0.8)) - 0.35)
 }
 
 type Spray = { y: number; z: number; w: number; h: number; d: number; pitch: number }
@@ -290,7 +298,7 @@ function swags(kit: TownKit, seed: number) {
       const weave = Math.sin(along * 0.9 + phase) + 0.6 * Math.sin(along * 2.3 + phase * 2)
       along += 0.62 + random() * 0.5
       if (y < 1 || y > 77.5 || Math.sin(along * 0.47 + phase * 3) < -0.72) continue
-      const r = Math.min(treeRadius - 0.3, spread(y) + 0.45 + 0.42 * weave * Math.min(1, spread(y) / 5))
+      const r = Math.min(treeRadius - 0.3, spread(y) + limb(a, y) + 0.1 + 0.42 * weave * Math.min(1, spread(y) / 5))
       kit.light(Math.sin(a) * r, y + 0.12 * weave, Math.cos(a) * r,
         random() < 0.13 ? 2.65 + random() * 0.3 : 1.95 + random() * 0.55)
     }
@@ -315,7 +323,7 @@ function sweeps(kit: TownKit, seed: number) {
       along += 0.55 + random() * 0.5 + 0.5 * (1 - swell)
       if (y < 1 || y > 76 || swell < 0.1) continue
       const lift = (random() - 0.5) * 1.5 * swell
-      const r = Math.min(treeRadius - 0.3, spread(y + lift) - 0.35 + 0.4 * Math.sin(along * 1.1 + phase))
+      const r = Math.min(treeRadius - 0.3, spread(y + lift) + limb(a, y + lift) - 0.35 + 0.4 * Math.sin(along * 1.1 + phase))
       kit.light(Math.sin(a) * r, y + lift, Math.cos(a) * r, 2.05 + swell * (0.35 + random() * 0.55))
     }
   }
@@ -370,8 +378,8 @@ export function greatFir(kit: TownKit, seed: number) {
     map: foliage(seed + 311, []).map, side: T.DoubleSide, alphaTest: 0.36, alphaToCoverage: true, emissive: 0x100a03,
   }))
   const snow = kit.batch(snowGeometry(), settledSnow(snowMask(seed + 71)))
-  const glass = kit.batch(new T.SphereGeometry(0.5, 10, 7), blownGlass())
-  kit.needles.add(0x07110d, 0, 38, 0, 19, 76, 19)
+  const glass = kit.batch(new T.SphereGeometry(0.5, 10, 6), blownGlass())
+  kit.needles.add(0x07110d, 0, 37, 0, 21, 74, 21)
 
   function place(f: Frame, s: Spray, tint: number, lit: boolean, load: number) {
     const pattern = Math.floor(decor() * wiring.length)
@@ -399,8 +407,8 @@ export function greatFir(kit: TownKit, seed: number) {
     for (let b = 0; b < count; b++) {
       const angle = phase + Math.PI * 2 * (b + 0.5 * (random() - 0.5)) / count
       const f = new Frame(kit, 0, 0, 0, angle)
-      const lobe = Math.sin(3 * angle + y * 0.23) + 0.6 * Math.sin(7 * angle - y * 0.41)
-      const tip = Math.min(treeRadius - 0.45, radius + (0.55 * lobe + random() * 2.5 - 1.1) * Math.min(1, radius / 6))
+      const lobe = Math.sin(7 * angle - y * 0.41)
+      const tip = Math.min(treeRadius - 0.45, radius + limb(angle, y) + (0.35 * lobe + random() * 2.3 - 1.1) * Math.min(1, radius / 6))
       const length = Math.min(tip * 0.97, 5.4 + random() * 2.3)
       const width = Math.min(4.7, length * (0.58 + random() * 0.16))
       const pitch = 0.62 - 0.3 * t + (random() - 0.5) * 0.24 - (level === 0 ? 0.24 : 0)
@@ -420,6 +428,16 @@ export function greatFir(kit: TownKit, seed: number) {
         const twig: Spray = { y: 0, z: 0, w: d * 0.72, h: d * 0.24, d, pitch: pitch + 0.13 + random() * 0.24 }
         place(f.at(x, sy, z, yaw), twig, inner ? 0x9cad9f : 0xd6e6d0, decor() < 0.2 + patch * 0.17,
           !inner && random() < 0.3 ? random() * 0.7 : 0)
+      }
+      // The shoulders carry a second pair near the tip, turned further outward,
+      // so the profile ends in separate feathered fingers.
+      if (!inner && y > 12 && y < 63 && random() < 0.72) for (const side of [-1, 1]) {
+        const [x, sy, z] = onSpray(s, side * 0.16, 0.6 + random() * 0.12, -0.08)
+        const d = length * (0.3 + random() * 0.12)
+        const finger: Spray = { y: 0, z: 0, w: d * 0.8, h: d * 0.26, d, pitch: pitch + 0.05 + random() * 0.35 }
+        const yaw = side * (0.7 + random() * 0.4)
+        const reach = Math.hypot(x + Math.sin(yaw) * d, z + Math.cos(yaw) * d) + finger.w / 2
+        if (reach < treeRadius - 0.3) place(f.at(x, sy, z, yaw), finger, 0xdcead4, false, random() < 0.2 ? random() * 0.5 : 0)
       }
       // A steep hanging spray closes the underside and gives each shelf depth.
       const [, uy, uz] = onSpray(s, 0, 0.5, -0.2)

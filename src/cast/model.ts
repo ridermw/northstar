@@ -5,6 +5,18 @@ import { surface } from '../materials.ts';
 export type Point = [number, number, number];
 export type Dye = number | { color: number; yarn: 'fleece' | 'wool' };
 
+// Paint soft occlusion into the vertex colours once, in the part's rest pose.
+// The brush is ellipsoidal, with a full-strength core falling off to its rim.
+export function shadow(g: T.BufferGeometry, [x, y, z]: Point, [w, h, d]: Point, strength: number) {
+  const { position, color } = g.attributes;
+  for (let i = 0; i < position.count; i++) {
+    const r2 = ((position.getX(i) - x) / w) ** 2 + ((position.getY(i) - y) / h) ** 2 + ((position.getZ(i) - z) / d) ** 2;
+    if (r2 >= 1) continue;
+    const shade = 1 - strength * (1 - r2) ** 2;
+    color.setXYZ(i, color.getX(i) * shade, color.getY(i) * shade, color.getZ(i) * shade);
+  }
+}
+
 // Each rigid part is one draw. All shapes and colours are original procedural artwork.
 export class Model {
   private pieces: T.BufferGeometry[] = [];

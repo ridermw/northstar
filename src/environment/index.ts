@@ -1,9 +1,10 @@
 import * as THREE from 'three'
 import type { Context, Part } from '../core/types'
 import { surface } from '../materials.ts'
-import { inletDistance } from '../coast.ts'
+import { canal, inletDistance } from '../coast.ts'
 import { riverbank } from '../valley/land.ts'
-import { docks, elevation, landing, quayEdge } from '../valley/harbor.ts'
+import { docks, elevation, landing, quayEdge, waterside } from '../valley/harbor.ts'
+import { fishRow } from '../valley/walk.ts'
 import { boughAtlas, snowySpruce } from './boughs.ts'
 import { routeLength, sampleTrack } from '../railway/route.ts'
 
@@ -84,14 +85,41 @@ function crust(x: number, z: number, seed: number) {
   return broken*(1.5*step-1.5*fade(.86,1,step)) + .7*(noise(x/1.7,z/1.7,seed+65)-.5)
 }
 
-// A loaded cornice below the opening camera. It carries the two near firs and
-// falls away to the east, before the engine and the first open arch.
+// Storm-snapped firs at the foot of the near pair: x, z, height and spread.
+const snags = [[56.5,359,8.5,1.15],[60.5,357.5,6.2,1.3],[58.5,362.5,5.2,1.35],[64.5,354.5,7.4,1.1],[53.5,362,7,1.2],[67.5,358,4.6,1.4]]
+
+// Young firs break up the snow under the camera: x, z and height. The first
+// group fills the foot of the opening frame, the rest the tall phone framing.
+const saplings = [
+  [54.2,363.4,8],[56.4,361.2,6],[59,360.8,9],[61.6,358.2,6.5],[63.4,359.6,5],[66.2,356.2,8.5],[69,354.6,6],[57.6,364.6,5],
+  [59,366,9],[63,363.5,11],[62.5,368,8],[66.5,366,10],[66,371,8],[70,362,10],[70.5,367.5,11],[70,373,8],[74,364.5,9],[74.5,370,10],
+  [74,375,7],[78,361.5,9],[78.5,367,11],[78.5,372.5,8],[82.5,364,10],[82.5,369.5,9],[73.5,358.5,8],[86.5,367,8],[60.5,372.5,7],[56.5,369.5,7],
+  [80,357.5,9],[83.5,359.5,11],[87,360.5,9],[86.5,356,8],[90,364,8],[81.5,354,7],
+]
+
+const youngTrees = [...snags,...saplings]
+
+// Rocky spurs below the opening camera carry the two near firs. Gullies split
+// them on the way down to the first arch, so no single drift spans the shot.
 function drift(x: number, z: number, seed: number) {
   const along = (x-50)*.87-(z-375)*.49, across = (x-50)*.49+(z-375)*.87
   const reach = Math.hypot(along/(along<0 ? 44 : 62),across/(across<0 ? 40 : 46))
   if (reach>=1) return 0
-  const pillows = 8*(noise(x/7,z/7,seed+61)-.5)+4*Math.abs(noise(x/4.3,z/4.3,seed+62)*2-1)-2.5+crust(x,z,seed)
-  return fade(1,.42,reach)*(73-.62*Math.max(0,along)+pillows)
+  const wander = 9*(noise(x/13,z/13,seed+66)-.5)
+  const gully = Math.abs(((across+wander+.22*along)/15+40)%1-.5)*2
+  const cut = fade(.42,.06,gully)*(5+9*fade(-14,24,along))
+  const ledge = 5*(facet(x/9,z/9,seed+67)-.5)+3.2*(facet(x/3.7,z/3.7,seed+68)-.5)
+  const pillows = 3*(noise(x/5,z/5,seed+61)-.5)+crust(x,z,seed)
+  // Snow banks up around each trunk in low, uneven steps.
+  let heap = 0
+  if(x>49 && x<95 && z>350 && z<380)for (const [sx,sz] of youngTrees) {
+    const d2 = (x-sx)**2+((z-sz)*1.25)**2
+    if (d2<16) heap = Math.max(heap,2.6*fade(4,.5,Math.sqrt(d2)))
+  }
+  // Rock steps carry on down the slope that only the tall framing sees.
+  heap += 7*(facet(x/4.3,z/4.3,seed+71)-.4)*fade(6,18,along)
+  heap += 4.5*(facet(x/3.1,z/3.1,seed+70)-.3)*fade(17,6,Math.hypot((x-61)*.8,(z-359)*1.2))
+  return fade(1,.36,reach)*(63-.42*Math.max(0,along)+ledge+pillows-cut+heap)
 }
 
 // Compass bearing from the tree in degrees, distance, summit height, ridge
@@ -313,7 +341,12 @@ function islands(seed: number) {
       color.lerp(rock,fade(-.1,-2.3,y+ledge))
       color.multiplyScalar(.52 + .48*fade(sea,0,y))
       // Hollows between the near drifts keep the blue of the unlit valley.
-      if (elevation===overlook) color.multiplyScalar(1-.3*fade(20,45,y)*fade(.55,.1,noise(x/4.3,z/4.3,seed+62)))
+      if (elevation===overlook) {
+        const wall = Math.hypot(overlook(x+.8,z,seed)-y,overlook(x,z+.8,seed)-y)/.8
+        const near = fade(8,24,y), scuffed = noise(x/2.1,z/2.1,seed+69)
+        color.lerp(rock,near*.86*fade(.95,1.6,wall+.7*(scuffed-.5)))
+        color.multiplyScalar(1-near*(-.12+.36*fade(.6,.2,noise(x/4.3,z/4.3,seed+62))))
+      }
       colors.push(color.r,color.g,color.b)
     }
   }
@@ -330,13 +363,14 @@ function islands(seed: number) {
   const west = 65, south = 15
   const townX = townAxis(190,0,[-187,-186,west,186,187,...axis(-13,5,.5)])
   const townZ = townAxis(120,-5,[south,...axis(24,31,.1)])
-  grid(townX,townZ,shore,(x,z)=>x>=west && z<south)
+  grid(townX,townZ,shore,(x,z)=>(x>=west && z<south) || (x>=0 && x<60 && z>=54))
   grid(merge(townX.filter(x=>x>=west),axis(west,190,2.5)),merge(townZ.filter(z=>z<=south),axis(-125,south,2.5)),shore)
+  grid(merge(townX.filter(x=>x>=0 && x<=60),axis(0,60,1.5)),merge(townZ.filter(z=>z>=54),axis(54,114,1.5)),shore)
   const zs = axis(165,340,2.5)
   grid(axis(-510,-65,2.5),zs,bank)
   grid(axis(125,555,2.5),zs,bank)
   // Extra rows and columns resolve the wind-packed lumps on the near cornice.
-  grid(merge(axis(-132,122,2),axis(8,106,1)),merge(axis(288,452,2),axis(328,422,1)),overlook)
+  grid(merge(axis(-132,122,2),axis(8,106,1)),merge(axis(288,452,2),axis(328,402,1)),overlook)
 
   // Ice-polished outcrops break the waterline, especially under the bridge.
   // Use the same draw as the snowfield, but split their normals at the cap.
@@ -344,7 +378,7 @@ function islands(seed: number) {
   const groundCount = xyz.length
   for (let v=0; v<groundCount; v+=3) {
     const x = xyz[v], y = xyz[v+1], z = xyz[v+2]
-    if (y<sea-1.8 || y>sea+1.7 || (z<164 && z>110 && Math.abs(x)<190)) continue
+    if (y<sea-1.8 || y>sea+1.7 || (z<164 && z>110 && Math.abs(x)<190) || (x>0&&x<60&&z>54&&z<=110)) continue
     if (rnd()>.26 || Math.abs(z-280-.24*x)<5) continue
     const size = 1.2+2.9*rnd(), width = .42+.61*rnd(), tilt = .33*rnd()-.165
     const base = xyz.length/3
@@ -581,7 +615,7 @@ function fir(detail: number, seed: number) {
 
 function forest(seed: number, quality: Quality) {
   const rnd = randomStream(seed+13)
-  const trees = [0,1,2,3,4].map(() => [] as THREE.Matrix4[])
+  const trees = [0,1,2,3,4,5].map(() => [] as THREE.Matrix4[])
   const tree = new THREE.Object3D()
   const bends: THREE.Vector3[] = []
   for (let s=0; s<routeLength; s+=4) {
@@ -624,15 +658,27 @@ function forest(seed: number, quality: Quality) {
   }
   // Trunk positions, crown elevations and spread. The first two stand close to
   // the opening camera, clear of the path it takes back over the ridge.
-  const framing = [[44.5,366,107,.92],[52.2,365.6,79,.79],[-9,316,52,1],[103,314,31,1]]
-  for (const [i,[x,z,top,spread]] of framing.entries()) {
+  const framing = [[42.6,369.4,103,.6,.1],[47.9,364.6,74,.6,.09],[-9,316,52,1,0],[103,314,31,1,0]]
+  const lean = new THREE.Vector3(), upright = new THREE.Vector3(0,1,0), twist = new THREE.Quaternion()
+  for (const [i,[x,z,top,spread,tilt]] of framing.entries()) {
     const y = Math.max(overlook(x,z,seed),riverbank(x,z)), h = top-y
     tree.position.set(x,y-.16,z)
     tree.scale.set(h*spread,h,h*spread)
-    tree.rotation.set(0,1.9*i+.4,0)
+    // Both near trunks lean a few degrees out over the valley.
+    lean.set(.68*tilt,1,-.73*tilt).normalize()
+    tree.quaternion.setFromUnitVectors(upright,lean).multiply(twist.setFromAxisAngle(upright,1.9*i+.4))
     tree.updateMatrix()
     // Only the first two stand close enough to need the finer snow.
     trees[i<2 ? 3 : 4].push(tree.matrix.clone())
+  }
+  for (const [i,[x,z,h,spread]] of snags.entries()) {
+    // The model is snapped at .62 of its full height.
+    const full = h/.62
+    tree.position.set(x,overlook(x,z,seed)-1.1,z)
+    tree.scale.set(full*spread,full,full*spread)
+    tree.rotation.set(.11*Math.sin(i*2.3),i*1.7,.13*Math.cos(i*1.9))
+    tree.updateMatrix()
+    trees[5].push(tree.matrix.clone())
   }
   for (let x=-100; x<92; x+=7) for (let z=305; z<435; z+=7) {
     const px = x+4*rnd(), pz = z+4*rnd(), y = overlook(px,pz,seed)
@@ -641,6 +687,7 @@ function forest(seed: number, quality: Quality) {
     const ceiling = px< -44 ? 47 : px<0 ? 35 : 27
     plant(px,y,pz,Math.min(ceiling-y,6+15*rnd()),2)
   }
+  for (const [x,z,h] of saplings) plant(x,overlook(x,z,seed)-.4,z,h,2)
   return trees.map((matrices,detail) => {
     const mat = new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})
     if (detail>=3) {
@@ -649,14 +696,14 @@ function forest(seed: number, quality: Quality) {
       mat.alphaTest = .35
     }
     const low = quality==='low'
-    const mesh = new THREE.InstancedMesh(detail>=3 ? snowySpruce(randomStream(seed+3),detail===3 && !low) :
+    const mesh = new THREE.InstancedMesh(detail>=3 ? snowySpruce(randomStream(seed+3),detail===3 && !low,detail===5 ? .62 : 1,detail===5) :
       fir(low && detail===2 ? 1 : detail,seed+detail),mat,matrices.length)
-    mesh.name = ['Alpine forest','Shore firs','Ridge firs','Framing firs','Viaduct firs'][detail]
+    mesh.name = ['Alpine forest','Shore firs','Ridge firs','Framing firs','Viaduct firs','Broken firs'][detail]
     let count = 0
     matrices.forEach((matrix,i) => {
       if (low && detail<3 && i%2) return
       mesh.setMatrixAt(count,matrix)
-      mesh.setColorAt(count++,new THREE.Color().setScalar(.55+.45*hash(detail,i,seed)))
+      mesh.setColorAt(count++,new THREE.Color().setScalar(detail===3 ? 1 : .55+.45*hash(detail,i,seed)))
     })
     mesh.count = count
     mesh.instanceMatrix.needsUpdate = true
@@ -776,7 +823,7 @@ function inletMap(seed: number) {
   for (let j=0; j<height; j++) for (let i=0; i<width; i++) {
     const x = x0+(i+.5)*cell, z = z0+(j+.5)*cell
     // The quay wall steps in and out per bay, and the fishing terraces lie below it.
-    const quay = z>112 && Math.abs(x)<=186 && z<quayEdge(Math.round(x/12))
+    const quay = z>112 && Math.abs(x)<=186 && z<quayEdge(Math.round(x/12)) && inletDistance(x,z)<=0
     const ground = Math.max(heightAt(x,z,seed),riverbank(x,z),elevation(x,z))
     range[j*width+i] = quay || ground>sea+.05 ? 0 : 99
   }
@@ -813,11 +860,28 @@ function inletMap(seed: number) {
   return map
 }
 
+// Lamps and windows that stand over the water, read from the same data that
+// builds them: x, height above the fjord, z and strength.
+function waterLights() {
+  const lights: THREE.Vector4[] = []
+  const add = (x: number, y: number, z: number, strength: number) => lights.push(new THREE.Vector4(x,y-sea,z,strength))
+  // One lantern stands near the outer end of each pier.
+  for (const {x,length} of docks) add(x,-3.44,landing(x)+13.1+length,2.6)
+  for (const [x,z,s] of waterside) add(x,elevation(x,z)+.46+2.24*s,z+5.45*s,.45)
+  // Front windows of the low fish sheds under the chapel cliff.
+  for (const [x,z,y,s,yaw] of fishRow) add(x+5.46*s*Math.sin(yaw),y+1.64*s,z+5.46*s*Math.cos(yaw),2.3)
+  // The four lamps on the seaward parapet of the canal bridge.
+  const {x,west,east} = canal(85), span = (east-west-6)/3
+  for (let i=0; i<4; i++) add(x+(i-1.5)*span,3.75,87.7,1.5)
+  return lights
+}
+
 function fjord(time: THREE.IUniform<number>, seed: number) {
+  const sources = waterLights()
   // The chapel floor stands .7 m above the point, wherever that is regraded.
   const chapel = riverbank(114,185)+.7-sea
   const mat = new THREE.ShaderMaterial({
-    uniforms: {time, inlet: {value:inletMap(seed)}, chapel: {value:chapel}},
+    uniforms: {time, inlet: {value:inletMap(seed)}, chapel: {value:chapel}, sources: {value:sources}},
     vertexShader:`
       varying vec3 world;
       void main() {
@@ -828,15 +892,19 @@ function fjord(time: THREE.IUniform<number>, seed: number) {
       varying vec3 world;
       uniform float time;
       uniform float chapel;
+      uniform vec4 sources[${sources.length}];
       uniform sampler2D inlet;
       ${field}
       float lobe(float x, float width) {
         return 1./(1.+x*x/(width*width));
       }
-      float pierLamp(vec2 ray, float bend, vec2 lamp) {
-        float dz = world.z-lamp.y;
-        return smoothstep(0.,3.,dz) * lobe(world.x-lamp.x-dz*ray.x+bend*.51,1.04)
-          * lobe(dz*ray.y-4.56,5.5);
+      // The seawall steps in and out by bay, and stops at the canal mouth.
+      float quayLip(float bay) {
+        float a = .5+.5*cos(bay*.82), b = .5+.5*sin(bay*.47);
+        return 115.+8.*a*a+9.*b*b;
+      }
+      float quayBay(float bay) {
+        return step(abs(bay),15.)*step(${((canal(116).east-canal(116).west)/2).toFixed(2)},abs(12.*bay-${canal(116).x.toFixed(2)}));
       }
       float raftIce(vec2 p, float shore) {
         // Thin sheets hold against the banks and break up towards the channel.
@@ -877,30 +945,29 @@ function fjord(time: THREE.IUniform<number>, seed: number) {
         // Still water in the north-east cove holds the paler sky over the glacier.
         float lee = sheltered*smoothstep(68.,96.,world.x)*(1.-smoothstep(-8.,14.,world.z));
         col += lee*vec3(.038,.052,.07)*(.45+.9*wind);
-        if (world.z>112. && world.z<365. && abs(world.x)<310.) {
+        if (world.z<365. && abs(world.x)<310. && (world.z>112. || world.z>88. && world.x>0. && world.x<62.)) {
           if (v.z>0.) {
             // Project the broken reflection back to each light's depth. The
             // outer pier lights sit much closer to the water than the quay.
             vec2 ray = v.xy/max(.1,v.z);
             float bend = ((wave-.5)*4.4+(ripple-.5)*2.8+(tiny-.5)*2.)*(.53+wind);
-            float pier = pierLamp(ray,bend,vec2(-140.,159.2)) + pierLamp(ray,bend,vec2(-98.,171.4))
-              + pierLamp(ray,bend,vec2(-50.,145.1)) + pierLamp(ray,bend,vec2(46.,161.7))
-              + pierLamp(ray,bend,vec2(113.,151.4)) + pierLamp(ray,bend,vec2(155.,159.5));
-            float x = world.x-(world.z-121.)*ray.x + bend + 4.3;
-            float lamp = round(x/12.);
+            float near = 0.;
+            for (int i=0; i<${sources.length}; i++) {
+              vec4 s = sources[i];
+              float dz = world.z-s.z, rise = dz*ray.y-s.y;
+              near += s.w*smoothstep(0.,3.,dz)*lobe(world.x-s.x-dz*ray.x+bend*.51,1.)*lobe(rise,4.2+.4*s.y);
+            }
+            // Quay lamps: find the bay at the mean wall, then use its real edge.
+            float lamp = round((world.x-(world.z-121.)*ray.x+4.3)/12.);
+            float dq = world.z-quayLip(lamp)+.8;
             float strength = hash2(vec2(lamp,12.5));
-            float lantern = lobe(x-12.*lamp,.51+.69*strength) * (.12+.79*strength*strength)
-              * lobe((world.z-121.)*ray.y-12.3,8.) * step(abs(lamp),15.);
-            float house = world.x-(world.z-104.)*ray.x + bend*1.4;
-            float block = round(house/21.);
-            float warm = hash2(vec2(block,7.));
-            float windows = lobe(house-21.*block+11.*(warm-.5),1.2+2.*warm)
-              * lobe((world.z-104.)*ray.y-16.,10.) * smoothstep(.33,.96,warm) * step(abs(block),8.);
-            // Lower terrace windows cast shorter streaks in front of the quay.
-            float quay = world.x-(world.z-143.)*ray.x+bend*.77;
-            float west = min(min(abs(quay+73.),abs(quay+34.)),abs(quay+8.));
-            float east = min(min(abs(quay-7.),abs(quay-23.)),min(abs(quay-68.),abs(quay-79.)));
-            float cabins = lobe(min(west,east),1.48)*lobe((world.z-143.)*ray.y-8.,6.5)*smoothstep(142.,149.,world.z);
+            float lantern = lobe(world.x-dq*ray.x+bend+4.3-12.*lamp,.51+.55*strength)*(.12+.7*strength*strength)
+              * lobe(dq*ray.y-12.26,6.5)*quayBay(lamp)*step(0.,dq);
+            // Paired windows of the painted sheds that stand on the wider bays.
+            float bayW = round((world.x-(world.z-125.)*ray.x)/12.);
+            float dw = world.z-quayLip(bayW)+1.79;
+            float shed = quayBay(bayW)*step(1.5,abs(bayW))*step(120.,quayLip(bayW))*step(.5,abs(mod(bayW,3.)-1.));
+            float windows = shed*lobe(abs(world.x-dw*ray.x+bend*.8-12.*bayW)-2.15,.8)*lobe(dw*ray.y-10.1,5.)*step(0.,dw);
             // Warm chapel windows: the tall belfry, then the four bays of the nave.
             float chapelX = world.x-(world.z-190.)*ray.x+bend*.62;
             float chapelY = (world.z-190.)*ray.y+(wave-.5)*5.;
@@ -915,16 +982,16 @@ function fjord(time: THREE.IUniform<number>, seed: number) {
             float phase = time*.01745329252;
             vec2 drift = vec2(sin(phase*12.),cos(phase*12.));
             float wander = 5.2*(grain(vec2(world.z*.21,3.)+.5*drift)-.5)+2.6*(ripple-.5);
-            float column = lobe(treeX+wander,1.7)+.5*lobe(treeX+wander*1.6-4.4,.9)+.4*lobe(treeX-wander+4.7,.8);
+            float column = lobe(treeX+wander,1.15)+.3*lobe(treeX+wander*1.6-3.4,.7)+.24*lobe(treeX-wander+3.6,.6);
             column *= smoothstep(6.,30.,treeY)*(1.-smoothstep(92.,125.,treeY));
             float rung = grain(vec2(world.x*.24+wind*2.,world.z*1.15)+vec2(.7,1.6)*drift);
             float fleck = grain(vec2(world.x*.9,world.z*2.7)+vec2(1.3,2.2)*drift.yx);
-            float broken = .16+1.35*smoothstep(.4,.66,.68*rung+.32*fleck);
+            float broken = .06+1.45*smoothstep(.45,.68,.68*rung+.32*fleck);
             column *= broken*(1.-.8*cove.y);
             float glint = .13+.56*smoothstep(.42,.65,chop)+1.26*smoothstep(.61,.82,chop);
             float sparkle = smoothstep(.57,.87,.64*tiny+.36*ripple);
-            float lights = (.4*lantern+.34*windows+.55*pier+.3*cabins)*(1.-.62*cove.y);
-            float amber = lights*(glint+.5*sparkle)+2.1*column+2.4*cliff;
+            float lights = (.32*lantern+.2*windows)*(1.-.62*cove.y)+near*(1.-.3*cove.y);
+            float amber = lights*(glint+.5*sparkle)+1.35*column+2.4*cliff;
             // Hold colour in overlapping reflections rather than clipping
             // the whole run of glints to the same bright orange.
             amber /= 1.+.58*amber;

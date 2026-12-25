@@ -1,5 +1,6 @@
 import * as T from 'three';
-import { Model, type Point } from './model.ts';
+import { Model, shadow, type Point } from './model.ts';
+import { eyes } from './eyes.ts';
 import { dust, fleece, knit, sweep } from './tailor.ts';
 
 const cream = 0xffefd7, silver = 0xdacce0, copper = 0xce7438, brass = 0xffc85c;
@@ -36,10 +37,10 @@ function whiskers(face: Model, locks: Model) {
       [.161 * s, .066, .303, .048, .039, .43], [.18 * s, -.011, .316, .062, .044],
       [.146 * s, -.118, .339, .049, .038], [.166 * s, -.188, .335, .028, .021], [.21 * s, -.201, .331, 0, 0],
     ]);
-    sweep(face, 0xfff8e6, [
+    sweep(face, 0xffefdb, [
       [0, .107, .329, .025, .029, .54], [.055 * s, .101, .355, .048, .05],
-      [.134 * s, .085, .349, .049, .047], [.202 * s, .102, .311, .029, .028],
-      [.23 * s, .143, .288, .014, .013], [.214 * s, .157, .285, 0, 0],
+      [.134 * s, .085, .349, .046, .047], [.202 * s, .102, .311, .029, .028],
+      [.235 * s, .149, .281, .014, .013], [.223 * s, .173, .269, 0, 0],
     ], 14);
   }
 }
@@ -86,7 +87,7 @@ function cap(face: Model) {
 }
 
 export function portrait(parent: T.Group, material: T.Material) {
-  const face = new Model(), eyes = new Model();
+  const face = new Model(), lids = new Model(), pupils = new Model();
   face.ball(silver, [0, .177, -.071], .305, .294, .248, 20);
   face.ball(0xf5a777, [0, .205, .059], .272, .271, .24, 32);
   for (const s of [-1, 1]) {
@@ -101,31 +102,39 @@ export function portrait(parent: T.Group, material: T.Material) {
     ]);
     // Keep the rims below the brows and the pupils above the bridge so the
     // direction of his gaze survives the small size of the handoff shot.
-    eyes.ball(0xffe9c1, [x + .004, .005, -.002], .046, .044, .019, 18);
-    eyes.ball(0x45232a, [x, -.003, .01], .036, .039, .018, 16);
-    eyes.ball(0x21747a, [x, -.008, .016], .031, .033, .017, 16);
-    eyes.ball(0x170f1b, [x, -.005, .023], .026, .029, .014, 16);
-    eyes.ball(0xfffef9, [x - .009, .009, .037], .011, .012, .006);
-    eyes.ball(brass, [x + .011, -.017, .035], .005);
-    eyes.curve(0x712e21, .005, [x - .043, .01, .006], [x, .045, .008], [x + .043, .01, .006]);
+    lids.ball(0xb86145, [x, 0, -.009], .052, .045, .021, 16);
+    lids.ball(0xffefd4, [x, .001, -.003], .047, .04, .019, 16);
+    lids.curve(0x793e32, .005, [x - .046, .007, .001], [x - .021, .034, .009],
+      [x + .017, .037, .009], [x + .047, .009, .001]);
+    pupils.ball(0x37212a, [x, 0, .007], .034, .034, .016, 14);
+    pupils.ball(0x318083, [x, -.002, .012], .03, .03, .015, 14);
+    pupils.ball(0x1c1421, [x, 0, .02], .023, .025, .012, 14);
+    pupils.ball(0xfffef9, [x - .009, .009, .031], .01, .011, .004);
+    pupils.ball(0xffcd8f, [x + .009, -.012, .031], .004);
     sweep(face, cream, [
       [.034 * s, .295, .286, 0, 0], [.063 * s, .313, .283, .022, .021],
       [.11 * s, .312, .268, .024, .022], [.156 * s, .296, .239, .015, .016], [.189 * s, .266, .216, 0, 0],
     ]);
     face.add(new T.TorusGeometry(.073, .009, 8, 32).translate(x, .196, .324), copper);
     face.add(new T.TorusGeometry(.073, .004, 6, 32).translate(x, .196, .331), brass);
+    face.curve(0xffe6a3, .003, [x - .066, .225, .335], [x - .049, .25, .335], [x - .025, .265, .335]);
     face.ball(brass, [.176 * s, .205, .321], .014);
     face.curve(copper, .008, [.174 * s, .206, .321], [.255 * s, .223, .197], [.292 * s, .229, .067]);
   }
   const locks = new Model();
   whiskers(face, locks);
   face.curve(brass, .007, [-.032, .206, .325], [0, .227, .341], [.032, .206, .325]);
-  face.ball(0xf27353, [0, .166, .314], .073, .057, .061, 22);
-  face.ball(0xffb78a, [-.017, .185, .368], .021, .009, .005, 10, .25);
+  face.ball(0xf48a64, [0, .166, .314], .068, .054, .059, 22);
+  face.ball(0xffba94, [-.017, .185, .368], .016, .007, .003, 10, .25);
   cap(face);
   const head = face.mesh('Santa head', material, parent, [0, 1.458, .025]);
-  const gaze = eyes.mesh('Santa gaze', material, head, [0, .224, .283]);
+  shadow(head.geometry, [0, .329, .245], [.341, .13, .164], .44);
+  shadow(head.geometry, [0, .118, .326], [.11, .051, .076], .4);
+  for (const s of [-1, 1]) shadow(head.geometry, [.094 * s, .245, .267], [.109, .088, .082], .36);
+  const gaze = eyes('Santa gaze', head, material, [0, .216, .287], lids, pupils, .011);
   const beard = locks.mesh('Split beard', material, head, [0, .056, .314]);
+  shadow(beard.geometry, [0, .055, .319], [.271, .155, .15], .53);
+  shadow(beard.geometry, [0, -.225, .291], [.08, .181, .099], .23);
   beard.geometry.translate(0, -.056, -.314);
   return { head, gaze, beard };
 }
