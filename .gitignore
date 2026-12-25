@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+.DS_Store
+node_modules/
+dist/
+coverage/
+artifacts/
+test-results/
+playwright-report/
+*.log
+.opencode/node_modules/
+.opencode/package.json
+.opencode/bun.lock*
+.local/
