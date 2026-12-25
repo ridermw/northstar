@@ -4,9 +4,12 @@ import { createEnvironment } from './environment'
 import { createRailway } from './railway'
 import { createTown } from './town'
 import { createCast } from './cast'
+import { createPassengers } from './cast/station'
 import { createDirector } from './director'
 import { createWaterfront } from './waterfront'
 import { createEmbankment } from './embankment'
+import { createValley } from './valley'
+import type { Pine } from './valley/pines'
 import { createPlayer } from './ui/player'
 
 export function createWorld(ctx: Context): Part {
@@ -23,19 +26,39 @@ export function createWorld(ctx: Context): Part {
   const director = createDirector(ctx)
   const low = new URLSearchParams(location.search).get('quality') === 'low'
   const railway = createRailway(ctx)
-  const parts: Part[] = [director, createEnvironment(ctx,low?'low':'high'), createTown(ctx),
-    createEmbankment(ctx), createWaterfront(ctx), createCast(ctx), createPlayer(ctx, director)]
+  const station = createPassengers(ctx)
+  const bankTrees:Pine[]=[]
+  const parts: Part[] = [createEnvironment(ctx,low?'low':'high'), createTown(ctx),
+    createEmbankment(ctx,bankTrees), createValley(ctx,low,bankTrees), createWaterfront(ctx), createCast(ctx)]
+  const player = createPlayer(ctx,director)
+  const { camera, renderer, clock } = ctx
+  const pose = camera.matrixWorld.clone(), lens = camera.projectionMatrix.clone()
+  let previousTime:number|undefined, previousMode = director.mode, lastHeight = 0, lastWidth = 0
   return {
     update(t, dt) {
+      director.update?.(t,dt)
+      player.update?.(t,dt)
+      camera.updateMatrixWorld()
+      const {width,height} = renderer.domElement
+      if (clock.paused && previousTime === t && previousMode === director.mode &&
+          lastHeight===height && lastWidth===width && pose.equals(camera.matrixWorld) &&
+          lens.equals(camera.projectionMatrix)) return
+      previousTime=t; previousMode=director.mode; lastWidth=width; lastHeight=height
+      pose.copy(camera.matrixWorld); lens.copy(camera.projectionMatrix)
       const shot = t%90
       for (const part of parts) part.update?.(t, dt)
       // During the handoff the railway is entirely behind the camera. Rejoin
       // the approach there so every 90-second flight opens on the same train.
-      railway.update?.(director.mode==='train' ? t : shot<54 ? shot : shot+270,dt)
+      const railTime=director.mode==='train' ? t : shot<54 ? shot : shot+270
+      railway.update?.(railTime,dt)
+      station.update?.(railTime,dt)
     },
     dispose() {
+      player.dispose?.()
+      director.dispose?.()
       for (const part of parts.reverse()) part.dispose?.()
       railway.dispose?.()
+      station.dispose?.()
       scene.remove(moon, sky, lantern)
     },
   }

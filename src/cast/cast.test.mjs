@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as T from 'three';
 import { spectators } from './placement.ts';
+import { deerX } from './team.ts';
 import { createCast } from './index.ts';
 
 const seed = 1225;
@@ -48,7 +49,7 @@ function setup() {
   return { scene, camera, ...cast };
 }
 
-test('one identity, pose and outfit survive both LOD transitions and seeking', () => {
+test('one identity and outfit survive all LOD transitions and seeking', () => {
   const { camera, scene, update, dispose } = setup();
   const p = spectators(seed)[0];
   const matrix = new T.Matrix4();
@@ -66,10 +67,59 @@ test('one identity, pose and outfit survive both LOD transitions and seeking', (
   const near = pose(4, 0, 60);
   assert.deepEqual(pose(16, 1, 60), near);
   assert.deepEqual(pose(40, 2, 60), near);
+  const skyline = pose(95, 3, 60);
+  // Only the silhouette turns to the camera. Its height, dye and soles persist.
+  for (const i of [5, 12, 13, 14, 16, 17, 18]) assert.equal(skyline[i], near[i]);
+  for (let style = 0; style < 8; style++) {
+    const batch = scene.getObjectByName(`Spectators ${style} LOD 3`);
+    assert.ok(batch.geometry.index.count / 3 <= 12);
+  }
   assert.notDeepEqual(pose(4, 0, 61), near);
   assert.deepEqual(pose(4, 0, 60), near);
   dispose();
   assert.equal(scene.children.length, 0);
+});
+
+test('courier plants each boot on a fixed print, even in reverse', () => {
+  const { scene, update, dispose } = setup();
+  const boots = scene.getObjectByName('Courier').children.filter(obj => obj.name === 'Courier boot');
+  assert.equal(boots.length, 2);
+  const tracks = scene.getObjectByName('Tracks in snow');
+  const initial = tracks.count;
+  let previous = [];
+  for (let frame = 0; frame <= 420; frame++) {
+    update(53 + frame / 30, 0);
+    const feet = boots.map(boot => boot.getWorldPosition(new T.Vector3()));
+    assert.ok(feet.some(p => Math.abs(p.y) < 1e-6));
+    feet.forEach((p, i) => {
+      if (p.y < 1e-6 && previous[i]?.y < 1e-6) assert.ok(p.distanceTo(previous[i]) < 1e-5);
+    });
+    previous = feet;
+  }
+  assert.equal(tracks.count, initial + 10);
+  update(53, 0);
+  assert.equal(tracks.count, initial);
+  update(60, 0);
+  assert.equal(tracks.count, initial + 10);
+  dispose();
+});
+
+test('the handoff camera catches an open-eyed Santa between blinks', () => {
+  const { scene, update, dispose } = setup();
+  const eyes = scene.getObjectByName('Santa gaze');
+  const mitten = scene.getObjectByName('Waving mitten');
+  update(57.38, 0);
+  assert.ok(eyes.scale.y < .12);
+  const wave = mitten.rotation.z;
+  update(60, 0);
+  assert.equal(eyes.scale.y, 1);
+  assert.notEqual(mitten.rotation.z, wave);
+  const gaze = eyes.getWorldPosition(new T.Vector3());
+  update(61.26, 0);
+  assert.ok(eyes.scale.y < .12);
+  update(150, 0);
+  assert.deepEqual(eyes.getWorldPosition(new T.Vector3()), gaze);
+  dispose();
 });
 
 test('courier delivers the parcel without a jump at the glove and repeats the pose next lap', () => {
@@ -133,5 +183,35 @@ test('both of Santa’s boot soles have flat contact across the toe and heel', (
     assert.ok(sole.max.z - sole.min.z > .45);
     assert.ok(sole.max.x - sole.min.x > .3);
   }
+  dispose();
+});
+
+test('the wheel pair turns independently above planted runners and hooves', () => {
+  const { scene, update, dispose } = setup();
+  const team = scene.getObjectByName('Bentwood sleigh and traces');
+  const near = scene.getObjectByName('Reindeer 4');
+  const far = scene.getObjectByName('Reindeer 0');
+  const vertices = team.geometry.getAttribute('position');
+  const runners = [new T.Box3(), new T.Box3()];
+  const feet = new Set();
+  for (let i = 0; i < vertices.count; i++) {
+    if (Math.abs(vertices.getY(i)) > .001) continue;
+    const x = vertices.getX(i), z = vertices.getZ(i);
+    if (x < 5) runners[Number(z > 0)].expandByPoint(new T.Vector3().fromBufferAttribute(vertices, i));
+    else {
+      const deer = deerX.find(center => Math.abs(center - x) < .7);
+      assert.notEqual(deer, undefined);
+      feet.add(`${deer}:${z > 0}:${Math.abs(z) > .748}:${x > deer}`);
+    }
+  }
+  for (const runner of runners) assert.ok(runner.max.x - runner.min.x > 2.5);
+  assert.equal(feet.size, 32);
+  update(66, 0);
+  const pose = near.rotation.y;
+  assert.ok(Math.abs(pose - far.rotation.y) > .4);
+  update(60, 0);
+  assert.ok(Math.abs(pose - near.rotation.y) > .4);
+  update(66, 0);
+  assert.equal(near.rotation.y, pose);
   dispose();
 });

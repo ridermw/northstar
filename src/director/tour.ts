@@ -11,24 +11,24 @@ function mark(x: number, y: number, z: number, tx: number, ty: number, tz: numbe
 const step = 3
 const marks = [
   // 0: Ease east with the carriages, then catch the engine at the far arch.
-  mark(32, 79, 417,    -53, -18, 0,      37),
-  mark(42, 78, 415,    -41, -16, 0,      37),
-  mark(55, 76, 408,    -18, -11, 0,      38),
-  mark(70, 73, 398,     37,   4, 110,    39),
-  mark(89, 63, 382,    103,  28, 260,    41),
-  mark(110, 47, 357,    119, 32, 305,   42),
-  mark(131, 48, 333,    132, 33, 299,   46),
+  mark(82, 74, 385,    -80, -39, 0,     47),
+  mark(98, 74, 386,    -73, -42, 0,     45),
+  mark(113, 73, 382,   -62, -47, 0,     43),
+  mark(126, 67, 371,    25, 5, 166,     40),
+  mark(135, 47, 350,   108, 36, 306,    39),
+  mark(142, 39, 338,   126, 33.5, 311,  39),
+  mark(148, 46, 326,   135, 39, 296,    44),
 
   // 21: Cross the deck, lifting the gaze to the skyline and then the crown.
   mark(139, 56, 296,    60, 24, 47,     48),
   mark(121, 65, 243,    2, 31, 0,       46),
   mark(86, 65, 192,     0, 35, 0,       44),
   mark(46, 57, 153,     0, 39, 0,       42),
-  mark(8, 48, 123,      0, 41, 0,       44),
-  mark(-19, 41, 97,     0, 39, 0,       48),
+  mark(8, 48, 123,      0, 41.5, 0,     43),
+  mark(-19, 41, 97,     0, 40.5, 0,     49.5),
 
   // 39: Clear the last roofs before dropping into the crowd's centre aisle.
-  mark(-28, 35, 72,     0, 27, 3,       52),
+  mark(-28, 35, 72,     0, 29, 3,       52),
   mark(-21, 29, 51,     1, 16, 10,      55),
   mark(-12, 15, 45,     2, 6, 20,       55),
   mark(-5, 7, 42,       2, 2.5, 26,     52),
@@ -46,9 +46,9 @@ const marks = [
   mark(18, 45, 74,      0, 20, 2,       53),
   mark(18, 65, 127,     0, 37, 0,       49),
   mark(4, 88, 202,      0, 40, 0,       45),
-  mark(8, 96, 281,    -24, 24, 0,       41),
-  mark(16, 90, 355,   -45, 7, 0,       40),
-  mark(23, 82, 402,   -52, -12, 0,     38),
+  mark(12, 82, 275,    -27, 20, 0,      46),
+  mark(39, 77, 337,    -56, -13, 0,     47),
+  mark(63, 75, 372,    -74, -32, 0,     48),
 ]
 
 function lens(camera: PerspectiveCamera, fov: number) {
@@ -75,20 +75,27 @@ export function tour(camera: PerspectiveCamera, seconds: number) {
   }
 
   const x = sample('x'), y = sample('y'), z = sample('z')
-  const portrait = Math.min(1,Math.max(0,(1.05-camera.aspect)*1.7))
-  const back = Math.max(0,Math.min(1,(z-330)/70))*portrait
+  const portrait = Math.min(1, Math.max(0, (1.05 - camera.aspect) * 1.7))
+  // Ease the portrait crop in before the bridge and hold it through the pass.
+  const ridge = Math.max(0, Math.min(1, (z - 240) / 90))
+  const crop = Math.min(1, Math.max(0, (1.32 - camera.aspect) * 1.15))
+  const back = ridge ** 3 * (10 + ridge * (6 * ridge - 15)) * crop
   camera.position.set(x, y, z)
-  camera.lookAt(x + sample('dx')*(1-back*.57), y + sample('dy'), z + sample('dz'))
-  lens(camera, sample('fov') + portrait*(16+back*12))
+  camera.lookAt(x + sample('dx') * (1 - back * 0.38), y + sample('dy'), z + sample('dz'))
+  lens(camera, sample('fov') + portrait * 16 + back * 10)
 }
 
-export function followTrain(camera: PerspectiveCamera, pose: { position: Vector3; forward: Vector3 }) {
+export function followTrain(camera: PerspectiveCamera, pose: { position: Vector3; forward: Vector3 }, seconds = 0) {
   const { position: p, forward: f } = pose
-  // Ride just outside the bend. Leave space behind the stack for the coaches.
-  const distance = Math.max(1, 1.4 / camera.aspect)
-  const x = p.x - 3 * f.x, y = p.y + 2.7, z = p.z - 3 * f.z
-  camera.position.set(x + distance * (18 * f.x - 16 * f.z), y + distance * 5.3,
-    z + distance * (18 * f.z + 16 * f.x))
-  camera.lookAt(x, y, z)
-  lens(camera, 40)
+  // Drift from the headlamp towards the cab. Both swings close on the six-minute lap.
+  const phase = (seconds % 360) * Math.PI / 180
+  const lead = 15 - 3 * Math.sin(phase * 6)
+  const side = 16 + 2 * Math.sin(phase * 9)
+  const rise = 9 - Math.cos(phase * 6)
+  camera.position.set(p.x + lead * f.x - side * f.z, p.y + rise, p.z + lead * f.z + side * f.x)
+
+  // Widen the lens instead of backing through the forest on narrow screens.
+  const width = Math.min(1, camera.aspect / 1.65)
+  camera.lookAt(p.x - 3 * width * f.x, p.y + 2.7, p.z - 3 * width * f.z)
+  lens(camera, 360 / Math.PI * Math.atan(Math.tan(Math.PI / 9) / width))
 }

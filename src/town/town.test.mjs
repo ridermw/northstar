@@ -2,13 +2,18 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Matrix4, Scene, Vector3 } from 'three'
 import { createTown } from './index.ts'
-import { chapel, clearOfRoutes, hall, marketLots, overlaps, plazaRadius, townLots, treeRadius } from './layout.ts'
+import { annexLots, chapel, clearOfRoutes, hall, marketLots, overlaps, plazaRadius, townLots, treeRadius } from './layout.ts'
 
 test('lots have room for overhangs and keep the plaza and approach lanes open', () => {
   assert.deepEqual(townLots(1225), townLots(1225))
   for (const seed of [0, 1, 1225, 65535]) {
     const houses = townLots(seed)
     const market = marketLots(houses)
+    for (const { w, d, yaw, halfX, halfZ } of houses) {
+      const c = Math.abs(Math.cos(yaw)), s = Math.abs(Math.sin(yaw))
+      assert.ok((w / 2 + 1) * c + (d / 2 + 1.4) * s <= halfX + 1e-8)
+      assert.ok((w / 2 + 1) * s + (d / 2 + 1.4) * c <= halfZ + 1e-8)
+    }
     assert.ok(market.length >= 16)
     for (const stall of market) {
       // The awning faces the origin. The lamp ring is at r=52, the crowd ends at 49.5.
@@ -25,6 +30,30 @@ test('lots have room for overhangs and keep the plaza and approach lanes open', 
   }
 })
 
+test('the waterfront mixes gable fronts and long eaves on both sides of the approach', () => {
+  for (const sign of [-1, 1]) {
+    const row = townLots(1225).filter(({ x, z }) => x * sign > 0 && z > 88)
+    assert.ok(row.some(l => Math.abs(Math.sin(l.yaw)) > 0.95))
+    assert.ok(row.some(l => Math.abs(Math.cos(l.yaw)) > 0.95))
+  }
+})
+
+test('terrace wings attach only to their hosts, leaving approach lanes and the quay open', () => {
+  for (const seed of [0, 1, 1225, 65535]) {
+    const houses = townLots(seed)
+    const wings = annexLots(houses, seed)
+    const occupied = [hall, chapel, ...houses, ...marketLots(houses)]
+    assert.ok(wings.filter(w => w.z > 50 && w.hosts.length === 2).length >= 30)
+    for (const wing of wings) {
+      assert.ok(clearOfRoutes(wing))
+      assert.ok(wing.z + wing.halfZ <= 108 && wing.z - wing.halfZ >= -118)
+      assert.ok(Math.abs(wing.x) + wing.halfX <= 185)
+      for (const lot of occupied) assert.equal(overlaps(wing, lot), wing.hosts.includes(lot))
+      occupied.push(wing)
+    }
+  }
+})
+
 test('rendered vertices respect the tree reserve, clear walkways and skyline', () => {
   const scene = new Scene()
   const town = createTown({ scene, seed: 1225, renderer: { domElement: { height: 1080 } } })
@@ -32,6 +61,14 @@ test('rendered vertices respect the tree reserve, clear walkways and skyline', (
   const { children } = scene.children[0]
   assert.ok(children.length < 20)
   assert.equal(children.filter(obj => obj.isPoints).length, 1)
+  const lamps = children.find(obj => obj.isPoints).geometry.getAttribute('position')
+  for (let i = 0; i < lamps.count; i++) {
+    const radius = Math.hypot(lamps.getX(i), lamps.getZ(i))
+    assert.ok(radius <= treeRadius || radius >= plazaRadius)
+  }
+  const triangles = children.reduce((n, obj) => obj.isInstancedMesh
+    ? n + obj.count * (obj.geometry.index?.count ?? obj.geometry.getAttribute('position').count) / 3 : n, 0)
+  assert.ok(triangles < 315000, `town geometry: ${triangles} triangles`)
   const matrix = new Matrix4(), v = new Vector3()
   let top = 0, clock = 0, spire = 0
   // Shadow and lamp decals can extend onto a street, unlike solid geometry.

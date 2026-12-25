@@ -1,5 +1,6 @@
 import * as T from 'three'
 import type { Context, Part } from './core/types'
+import { docks, elevation, landing, quayEdge, waterside } from './valley/harbor'
 
 // Each batch uses one geometry and material, including the light cast onto the snow.
 export function createWaterfront({ scene }: Context): Part {
@@ -34,7 +35,7 @@ export function createWaterfront({ scene }: Context): Part {
   g.fillStyle=grad;g.fillRect(0,0,128,128)
   const lightMap=new T.CanvasTexture(glowCanvas)
   const pools=batch(new T.PlaneGeometry().rotateX(-Math.PI/2),new T.MeshBasicMaterial({
-    map:lightMap,transparent:true,blending:T.AdditiveBlending,depthWrite:false,opacity:.36,fog:false,
+    map:lightMap,transparent:true,blending:T.AdditiveBlending,depthWrite:false,opacity:.32,fog:false,
   }))
   const plank=0x795747,iron=0x283143,snow=0xd4e2f6
   const lights:number[]=[]
@@ -56,19 +57,18 @@ export function createWaterfront({ scene }: Context): Part {
     lamp(sign*i,0,sign*3.8,.84); lamp(-sign*3.8,0,sign*i,.84)
   }
   // The branches overhang the snow. There is deliberately no platform at the trunk.
-  for(let i=0;i<22;i++) {
-    const angle=2*Math.PI*i/22
-    pools.place(Math.cos(angle)*16,.05,Math.sin(angle)*16,18,.1,18,0xffad3b)
+  for(let i=0;i<15;i++) {
+    const angle=2*Math.PI*i/15+.06*Math.sin(i*17)
+    const spread=10+4*Math.sin(i*1.61)
+    pools.place(Math.cos(angle)*16,.048,Math.sin(angle)*16,spread,.1,spread+1,0xff982c)
   }
-  pools.place(0,.064,28,14,.1,11,0xffcc78)
-  const docks = [-140,-98,-50,46,113,155]
+  pools.place(0,.038,28,12,.1,10,0xffbc65)
   for(let i=-15;i<=15;i++) {
     const x=12*i
-    const depth=2+8*(.5+.5*Math.cos(i*.82))**2+9*(.5+.5*Math.sin(i*.47))**2
-    const lip=113+depth
+    const lip=quayEdge(i), depth=lip-113
     solid.place(x,-4.7,113+depth/2,12,9.2,depth,0x5b5b68)
     solid.place(x,-.05,113+depth/2,12,.2,depth+.1,snow)
-    const access=docks.some(d=>Math.abs(d-x)<8)
+    const access=docks.some(d=>Math.abs(d.x-x)<8)
     lamp(x-4.3,0,lip-.8,1.12)
     for(let j=0;j<4;j++) {
       const px=x-4.5+j*3
@@ -77,7 +77,7 @@ export function createWaterfront({ scene }: Context): Part {
       solid.place(px,-1.6,lip+.16,2.92,1.1,.38,0x454254)
     }
     if(!access) solid.place(x,.9,lip,12,.09,.09,iron)
-    if(depth>7 && !access && Math.abs(i)>1) {
+    if(depth>7 && !access && Math.abs(i)>1 && i%3!==1) {
       // Painted fish sheds break up the seawall between the working piers.
       const z=lip-4.5
       solid.place(x,1.9,z,6.8,3.8,4.5,i%2?0x8d3231:0x1f504f)
@@ -92,12 +92,21 @@ export function createWaterfront({ scene }: Context): Part {
       solid.place(x-2.36,5.1,z-.7,.59,2.51,.69,plank)
     }
   }
-  for(const [index,x] of docks.entries()) {
-    const lip = Math.max(...[-2,2].map(dx=>{
-      const i=Math.round((x+dx)/12)
-      return 115+8*(.5+.5*Math.cos(i*.82))**2+9*(.5+.5*Math.sin(i*.47))**2
-    }))
-    const length = [23,30,17,25,19,29][index]
+  for (const [x,z,s] of waterside) {
+    const y=elevation(x,z)+.46
+    if((x>0 && x<10)||x===20||x<-155||x===-73||x===79) {
+      const end=z+9*s
+      solid.place(x,y-.2,end,10*s,.54,7.5*s,plank)
+      solid.place(x,y+.1,end,10*s,.1,7.5*s,snow)
+      for (const dir of [-1,1]) {
+        poles.place(x+dir*4.8*s,-5,end+3.45*s,.38,8,.38,plank)
+      }
+      lamp(x+4.5*s,y+.2,end+3*s,.86)
+    }
+    lights.push(x,y+2.24*s,z+5.45*s)
+  }
+  for(const [index,{x,length}] of docks.entries()) {
+    const lip = landing(x)
     // Long timbers and stairs join the upper snowy street to the waterline.
     for(let j=0;j<24;j++) {
       solid.place(x,-.28*j-.28,lip+.25+j*.58,4.5,.38,.61,plank)
@@ -113,17 +122,23 @@ export function createWaterfront({ scene }: Context): Part {
     }
     lamp(x,-6.56,dock+length-.7,.82)
     if(index===0||index===4) continue
-    const side=x<0?-1:1
-    const bx=x+side*7
-    solid.place(bx,-7.67,144,4.4,1.3,13,0x803c2b)
-    solid.place(bx,-7,144,4.46,.18,13,0xdbcfa3)
-    for(const s of [-1,1]) solid.place(bx+s*1.12,-7.43,151.9,.16,1.05,3.6,plank,-s*.65)
-    solid.place(bx,-5.95,142,3.1,2,4,0xa05d37)
-    solid.place(bx,-5.41,142,3.14,.61,4.05,0xffc06a)
-    solid.place(bx,-4.9,142,3.55,.24,4.3,snow)
-    poles.place(bx,-1.55,146,.17,11,.17,plank)
-    solid.place(bx,.92,146,5,.16,.17,plank)
-    bulb.place(bx,3.98,146,.22,.26,.22,0xffa454)
+    const bx=x+5.3, bz=dock+length-3
+    const paint=index%2===1 ? 0x853a2b : 0x244651
+    solid.place(bx,-7.67,bz,4.4,1.3,13,paint)
+    solid.place(bx,-7,bz,4.46,.18,13,0xdbcfa3)
+    for(const s of [-1,1]) solid.place(bx+s*1.12,-7.43,bz+7.9,.16,1.05,3.6,plank,-s*.65)
+    solid.place(bx,-5.95,bz-2,3.1,2,4,0xa05d37)
+    solid.place(bx,-5.41,bz-2,3.14,.61,4.05,0xffc06a)
+    solid.place(bx,-4.9,bz-2,3.55,.24,4.3,snow)
+    poles.place(bx,-1.55,bz+2,.17,11,.17,plank)
+    solid.place(bx,.92,bz+2,5,.16,.17,plank)
+    bulb.place(bx,3.98,bz+2,.22,.26,.22,0xffa454)
+    lights.push(bx,3.98,bz+2)
+    for (const s of [-1,1]) {
+      solid.place(bx+s*1.39,-3.35,bz+2,.045,7.5,.045,iron,0,0,s*.39)
+      for(let j=0;j<5;j++) poles.place(bx+s*1.98,-6.55,bz-5+j*2.5,.07,1.2,.07,iron)
+      solid.place(bx+s*1.98,-6,bz,.09,.08,10.2,iron)
+    }
   }
   const haloShape=new T.BufferGeometry()
   haloShape.setAttribute('position',new T.Float32BufferAttribute(lights,3))

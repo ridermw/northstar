@@ -1,7 +1,11 @@
 import { GridHelper, PerspectiveCamera, Scene } from 'three'
 import { createClock, createFrame } from './clock.ts'
 import { SEED } from './config.ts'
+import { createFinish } from './finish.ts'
 import type { Context, Part } from './types'
+
+// Even a same-aspect resize can clear the canvas without changing the lens.
+const resized = new WeakSet<Context['renderer']>()
 
 export function createContext(renderer: Context['renderer'], params: URLSearchParams): Context {
   const camera = new PerspectiveCamera(36, 1, 0.12, 3200)
@@ -17,18 +21,33 @@ export function resize({ renderer, camera }: Context, width: number, height: num
   camera.updateProjectionMatrix()
   renderer.setPixelRatio(dpr)
   renderer.setSize(width, height, false)
+  resized.add(renderer)
 }
 
-export function run(ctx: Context, world: Part, onError: (error: unknown) => void) {
+export function run(ctx: Context, world: Part, onError: (error: unknown) => void, params?: URLSearchParams) {
   const { renderer, scene, camera } = ctx
+  const finish = params && createFinish(renderer, params)
   const frame = createFrame(ctx.clock, world)
+  const pose = camera.matrixWorld.clone()
+  const lens = camera.projectionMatrix.clone()
+  let presentedTime: number | undefined
   const grid = scene.children.length ? null : new GridHelper(500, 25, 0xb3cce5, 0x445978)
   if (grid) scene.add(grid)
 
   renderer.setAnimationLoop(now => {
     try {
       frame(now)
+      // Let navigation and audio tick, but keep the last composited image and
+      // draw statistics while the deterministic world and camera are still.
+      const sizeChanged = resized.delete(renderer)
+      camera.updateMatrixWorld()
+      if (ctx.clock.paused && !sizeChanged && ctx.clock.time === presentedTime &&
+          pose.equals(camera.matrixWorld) && lens.equals(camera.projectionMatrix)) return
       renderer.render(scene, camera)
+      finish?.apply()
+      pose.copy(camera.matrixWorld)
+      lens.copy(camera.projectionMatrix)
+      presentedTime = ctx.clock.time
     } catch (error) {
       renderer.setAnimationLoop(null)
       onError(error)
@@ -41,6 +60,7 @@ export function run(ctx: Context, world: Part, onError: (error: unknown) => void
       scene.remove(grid)
       grid.dispose()
     }
+    finish?.dispose()
     world.dispose?.()
   }
 }

@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { Frame, TownKit, texture } from './batches.ts'
-import { randomStream } from './layout.ts'
+import { randomStream, treeRadius } from './layout.ts'
 
 // Draw one reusable spray in leaf space. The gaps between twigs remain open
 // when looking up from the parcels; mipmaps keep distant sprays continuous.
@@ -16,9 +16,7 @@ function foliage(seed: number) {
       for (let j = cy - r; j <= cy + r; j++) for (let i = cx - r; i <= cx + r; i++) {
         if (i < 0 || i >= size || j < 0 || j >= size) continue
         const p = (j * size + i) * 4
-        pixels[p] = 52 * shade
-        pixels[p + 1] = 89 * shade
-        pixels[p + 2] = 64 * shade
+        pixels[p] = pixels[p + 1] = pixels[p + 2] = Math.min(255, 151 * shade)
         pixels[p + 3] = 255
       }
     }
@@ -47,11 +45,11 @@ function foliage(seed: number) {
 
 function branchGeometry() {
   const vertices = [], uv = [], indices = []
-  const segments = 4
+  const segments = 3
   for (let i = 0; i <= segments; i++) {
     const t = i / segments
     for (let j = -1; j <= 1; j++) {
-      vertices.push(j * 0.5, (1 - t) ** 1.45 - Math.abs(j) * 0.24 + 0.04 * Math.sin(8 * t), t)
+      vertices.push(j * 0.5, (1 - t) ** 1.45 - Math.abs(j) * 0.24 + 0.05 * Math.sin(8 * t), t)
       uv.push((j + 1) / 2, t)
       const v = i * 3 + j + 1
       if (i < segments && j < 1) indices.push(v, v + 3, v + 1, v + 3, v + 4, v + 1)
@@ -69,7 +67,7 @@ function compassStar(kit: TownKit) {
   const points = [], colors = []
   for (let i = 0; i < 16; i++) {
     const a = Math.PI * i / 8, next = a + Math.PI / 8
-    const radius = (n: number) => n % 2 ? 0.54 : n % 4 ? 1.7 : n % 16 ? 2.55 : 3.35
+    const radius = (n: number) => n % 2 ? 0.52 : n % 4 ? 2.16 : n % 16 ? 3.05 : 3.35
     for (const side of [-1, 1]) {
       points.push(0, 0, side * 0.58, Math.sin(a) * radius(i), Math.cos(a) * radius(i), 0,
         Math.sin(next) * radius(i + 1), Math.cos(next) * radius(i + 1), 0)
@@ -83,60 +81,96 @@ function compassStar(kit: TownKit) {
   const star = kit.batch(geo, new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, fog: false }))
   star.add(0xffffff, 0, 79.7, 0, 1, 1, 1)
   star.add(0xffffff, 0, 79.7, 0, 0.8, 1, 1, Math.PI / 2)
-  for (const z of [-0.63, 0.63]) kit.light(0, 79.7, z, 16)
+  for (const z of [-0.63, 0.63]) kit.light(0, 79.7, z, 16.5)
+}
+
+function spread(y: number) {
+  const t = y / 78
+  return 16.85 * (1 - t) + 0.28 + (3.75 - 3.2 * t) * Math.sin(t * Math.PI)
+}
+
+// Each swag hangs between two bough tips. The light string dips in and out of
+// the foliage so no complete bright rings are visible from the square.
+function garlands(kit: TownKit, seed: number) {
+  const random = randomStream(seed + 780)
+  for (let level = 0; level < 11; level++) {
+    const base = 4.3 + level * 6.53
+    const arcs = Math.max(3, Math.round(spread(base) * 0.57))
+    const phase = random() * Math.PI * 2
+    const count = Math.ceil(10.4 * spread(base) / arcs)
+    for (let arc = 0; arc < arcs; arc++) {
+      const sag = (1.5 + random() * 1.92) * Math.min(1, spread(base) / 7)
+      const offset = random() * 0.88
+      for (let i = 0; i < count; i++) {
+        const u = i / count, a = phase + (arc + u) * 2 * Math.PI / arcs
+        const y = base + Math.sin(a * 2 + phase) * 0.76 - sag * 4 * u * (1 - u)
+        const r = Math.min(treeRadius - 0.4, spread(y) + offset + 0.54 * Math.cos(a * 5 - y * 0.28))
+        const size = i === 0 ? 6.4 + random() * 2 : i % 5 === 0 ? 3.15 : 1.26 + random() * 0.83
+        kit.light(Math.sin(a) * r, y, Math.cos(a) * r, size)
+      }
+    }
+  }
 }
 
 export function greatFir(kit: TownKit, seed: number) {
   const random = randomStream(seed + 104)
+  const decor = randomStream(seed + 392)
   const spray = kit.batch(branchGeometry(), new T.MeshLambertMaterial({
-    map: foliage(seed), side: T.DoubleSide, alphaTest: 0.32, emissive: 0x080903,
+    map: foliage(seed), side: T.DoubleSide, alphaTest: 0.32, emissive: 0x050502,
   }))
-  kit.needles.add(0x102c23, 0, 39, 0, 25.6, 78, 25.6)
+  kit.needles.add(0x0c201b, 0, 39, 0, 24.2, 78, 24.2)
   const hook = kit.batch(new T.TorusGeometry(0.09, 0.016, 3, 7))
-  const frost = kit.batch(new T.IcosahedronGeometry(0.5))
   for (let level = 0; level < 60; level++) {
     const base = 0.5 + level * 1.28
-    const radius = 16.85 * (1 - base / 78) + 0.28
-    const count = Math.ceil(radius * 2.54 + 5)
+    const radius = spread(base)
+    const count = Math.ceil(radius * 2.22 + 5)
     for (let b = 0; b < count; b++) {
       const angle = level * 2.4 + Math.PI * 2 * (b + 0.4 * random()) / count
       const f = new Frame(kit, 0, 0, 0, angle)
-      const tip = radius * (0.87 + random() * 0.15)
-      const y = level === 0 ? 0.06 + random() * 0.58 : base + random() * 1.04
-      const length = Math.min(tip, 3.7 + random() * 2.8)
-      const width = Math.min(tip * 1.1, 3.1 + 2.3 * random())
-      const drop = Math.min(78 - y, 2.5 + random() * 2.8)
-      f.put(spray, random() < 0.5 ? 0xc3dec9 : 0xe0dbad, 0, y, tip - length, width, drop, length)
+      // Neighbouring sprays droop together; the whorls break at different
+      // heights on each side rather than tracing the edge of a cone.
+      const whorl = Math.cos(base * 1.12 + 1.54 * Math.sin(3 * angle + base * 0.07))
+      const lobe = Math.sin(5 * angle - base * 0.28) + 0.68 * Math.sin(angle + base * 0.37)
+      const reach = (0.94 * whorl + 0.74 * lobe + random() * 2.25 - 1.27) * Math.min(1, radius / 5)
+      const tip = Math.min(treeRadius - 0.84, radius + reach)
+      const y = level === 0 ? 0.06 + random() * 0.58 : base + random() * 1.04 - 0.54 * whorl
+      const length = Math.min(tip, 4.2 + random() * 2.7 + Math.max(0, reach))
+      const width = Math.min(tip * 1.1, 3.45 + 2.1 * random())
+      const drop = Math.min(78 - y, 2.7 + random() * 2.8 + 0.42 * reach)
+      f.put(spray, random() < 0.5 ? 0x34593f : 0x4c643d, 0, y, tip - length, width, drop, length)
       for (const side of [-1, 1]) {
         const offset = side * width * 0.19
         const sprig = f.at(offset, y + 0.42, tip - length * 0.56, side * (0.2 + 0.51 * random()))
-        sprig.put(spray, 0xf3edca, 0, 0, 0, width * 0.54, drop * 0.5, length * 0.52)
+        sprig.put(spray, random() < 0.42 ? 0x4d7048 : 0x54623a, 0, 0, 0, width * 0.54, drop * 0.5, length * 0.52)
       }
-      if (random() < 0.21) {
-        // Small broken snow loads near the shoulder rather than white bands.
-        f.put(frost, 0xdce7fa, 0, y + drop * 0.38, tip - length * 0.46,
-          width * 0.26, 0.23, length * 0.53, 0, Math.atan(drop / length))
+      if (random() < 0.26 && tip > 1.8) {
+        f.put(spray, 0xd4def2, 0, y + drop * 0.25, tip - length * 0.76,
+          width * 0.59, drop * 0.61, length * 0.48)
       }
-      for (let i = 0; i < 2; i++) {
-        const u = random() * 0.48
-        const x = (random() - 0.5) * width * (0.28 + u)
-        const bulbY = y + drop * (u ** 1.45 + 0.04) + random() * 0.26
-        const z = tip - length * u + 0.14
-        const size = 1.3 + random() ** 2 * 3.7
+      // Short trails of pin lights nestle in the needles. Leave dark pockets
+      // between them and put the occasional brighter lamp on an outer spray.
+      const bulbs = decor() < 0.21 ? 0 : 2 + Math.floor(decor() * 3)
+      const start = decor() * 0.16, slope = decor() - 0.5
+      for (let i = 0; i < bulbs; i++) {
+        const u = start + 0.087 * i
+        const x = width * ((0.31 + u) * slope + 0.09 * decor())
+        const bulbY = y + drop * (u ** 1.45 + 0.04) + decor() * 0.24
+        const z = tip - length * u + 0.18
+        const accent = i === 0 && decor() < 0.33
+        const size = accent ? 4.3 + decor() * 1.94 : 0.87 + decor() ** 2 * 1.47
         f.light(x, bulbY, z, size)
-        if (size > 3) f.put(kit.glow, 0xffdf8c, x, bulbY, z, 0.14, 0.17, 0.14)
+        if (accent) f.put(kit.glow, 0xffdf8c, x, bulbY, z, 0.15, 0.18, 0.15)
       }
-      if (y > 1.5 && random() < 0.28) {
-        const size = 0.32 + random() * 0.52
-        const z = tip - 0.32
-        f.put(hook, 0xe6c269, 0, y + 0.01, z, 1, 1.8, 1)
-        f.box(0xf5c66a, 0, y - 0.17, z, size * 0.3, 0.15, size * 0.3)
-        const glassY = y - 0.22 - size / 2
-        f.put(kit.brass, random() < 0.58 ? 0xf02015 : 0xffbe35, 0, glassY, z, size, size, size)
-        f.put(kit.glow, 0xffde9b, -0.19 * size, glassY + 0.21 * size, z + size * 0.41, 0.065, 0.065, 0.065)
+      if (y > 1.5 && tip > 1.1 && decor() < 0.35) {
+        const size = 0.43 + decor() * 0.59
+        const z = tip - 0.14
+        f.box(0xe8b054, 0, y - 0.04, z, size * 0.24, 0.27, size * 0.24)
+        const glassY = y - 0.15 - size / 2
+        f.put(kit.brass, decor() < 0.62 ? 0xf81218 : 0xffb632, 0, glassY, z, size, size, size)
       }
     }
   }
+  garlands(kit, seed)
   compassStar(kit)
   const wraps = [0xc21829, 0x25845d, 0xe4982c, 0x86202c, 0x205081]
   // Loose groups leave clear gaps between the low branches, not a perimeter.

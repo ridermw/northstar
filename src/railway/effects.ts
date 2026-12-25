@@ -19,11 +19,15 @@ function texture(size: number, paint: (x: number, y: number) => [number, number]
 }
 
 function headlight(engine: THREE.Group) {
-  const map = texture(96, (x, y) => [1, Math.pow(Math.max(0, 1 - Math.hypot(x, y)), 3)])
+  const map = texture(128, (x, y) => {
+    const radius = Math.hypot(x, y)
+    const rays = Math.cos(6 * Math.atan2(y, x)) ** 16
+    return [1, Math.max(0, 1 - radius) ** 3 * (0.62 + 0.17 * rays)]
+  })
   for (const { x, y, z, r } of lamps) {
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map, color: 0xffb34e, blending: THREE.AdditiveBlending, depthWrite: false }))
-    halo.position.set(x + 0.42, y, z)
-    halo.scale.setScalar(r * (z === 0 ? 17 : 12))
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map, color: 0xffac49, blending: THREE.AdditiveBlending, depthWrite: false }))
+    halo.position.set(x + r * 0.49, y, z)
+    halo.scale.setScalar(r * (z === 0 ? 15 : 10))
     engine.add(halo)
   }
   // A flared pool of light, with two sharp glints at rail gauge. No extra
@@ -54,15 +58,17 @@ function vaporTexture(seed: number) {
   }
   return texture(128, (x, y) => {
     let cloud = 0
-    for (let f = 4; f <= 64; f *= 2) cloud += (sample(x * f + f, y * f) - 0.5) / Math.sqrt(f)
-    const density = 1 - Math.hypot(x, y) + cloud * 0.63
-    return [0.57 + 0.35 * y + cloud * 0.69, Math.min(1, density * 1.42) * Math.min(1, (1 - Math.max(Math.abs(x), Math.abs(y))) * 8)]
+    for (let f = 2; f <= 32; f *= 2) cloud += (sample(x * f + f, y * f) - 0.5) / Math.sqrt(f)
+    const radius = Math.hypot(x, y)
+    const edge = smooth(Math.max(0, Math.min(1, (1 - radius) * 3.8)))
+    const density = smooth(Math.max(0, Math.min(1, (0.85 - radius + cloud * 0.63) * 2.6)))
+    return [0.48 + 0.42 * y + cloud * 0.45, edge * density]
   })
 }
 
 export function buildEffects(root: THREE.Group, engine: THREE.Group, camera: THREE.Camera, seed: number) {
   headlight(engine)
-  const frequency = 12, count = 72
+  const frequency = 12, count = 132
   const positions = new THREE.BufferAttribute(new Float32Array(count * 12), 3)
   const color = new THREE.BufferAttribute(new Float32Array(count * 16), 4)
   const uvs: number[] = [], indices: number[] = []
@@ -80,7 +86,7 @@ export function buildEffects(root: THREE.Group, engine: THREE.Group, camera: THR
   }))
   steam.frustumCulled = false
   root.add(steam)
-  const corner = new THREE.Vector3(), tone = new THREE.Color(), warm = new THREE.Color(0xffe1be), cold = new THREE.Color(0x758ba9)
+  const corner = new THREE.Vector3(), tone = new THREE.Color(), warm = new THREE.Color(0xffe1be), cold = new THREE.Color(0x7885a0)
   return (time: number) => {
     // Reconstruct each puff at its original chimney pose, so even a seek onto
     // a bend has the right exhaust history and does not need a warm-up step.
@@ -94,15 +100,21 @@ export function buildEffects(root: THREE.Group, engine: THREE.Group, camera: THR
       const gust = Math.sin(phase * 96 + seed + age * 0.71)
       const { position: p, forward: f } = trainPose(born / frequency)
       p.addScaledVector(f, STACK_X)
-      p.x -= age * (1.82 + 0.28 * gust) + 0.19 * Math.sin(phase * 394)
-      p.z += age * (0.29 + 0.61 * gust) + life * 1.19 * Math.sin(swirl)
-      p.y += STACK_Y + 2.01 * Math.log1p(age * 2.5) + age * 0.29 + Math.sqrt(life) * (gust + 1.01 * Math.cos(swirl) + pulse)
-      const radius = (0.58 + 1.29 * Math.sqrt(age)) * (0.81 + 0.26 * pulse + 0.16 * Math.sin(phase * 673))
-      const alpha = (0.39 + 0.36 * pulse) * (1 - life) ** 1.6 * Math.min(1, age * 10)
-      tone.copy(warm).lerp(cold, 1 - 0.83 * Math.exp(-age * 1.56))
-      const a = 0.53 * Math.sin(swirl), c = Math.cos(a), s = Math.sin(a)
+      // Entrainment carries the plume west. The circulating lobes widen
+      // behind the tender, then unwind and thin over the last coach.
+      const roll = Math.sqrt(life) * Math.sin(swirl)
+      const billow = phase * 328 + age * 0.64 + 0.68 * gust
+      // The jet leaves vertically before the wind catches it.
+      p.addScaledVector(f, 0.98 * (1 - Math.exp(-age * 7)))
+      p.x -= age * (2.8 + 0.21 * gust) + 1.32 * roll
+      p.z += age * (0.13 + 0.29 * gust) + 1.12 * roll
+      p.y += STACK_Y + 1.51 * Math.log1p(age * 3.15) + age * 0.43 + Math.sqrt(life) * (1.2 * gust + 1.55 * Math.cos(billow) + pulse)
+      const radius = (0.47 + 1.4 * Math.sqrt(age)) * (0.82 + 0.32 * pulse + 0.16 * Math.cos(billow))
+      const alpha = (0.57 + 0.37 * pulse) * (1 - life ** 2) ** 2 * Math.min(1, age * 14)
+      tone.copy(warm).lerp(cold, 1 - 0.57 * Math.exp(-age * 2.7))
+      const a = 0.63 * Math.sin(swirl) + 0.32 * Math.sin(billow), c = Math.cos(a), s = Math.sin(a)
       for (let j = 0; j < 4; j++) {
-        const x = (j === 0 || j === 3 ? -1 : 1) * radius * 1.13
+        const x = (j === 0 || j === 3 ? -1 : 1) * radius * 1.12
         const y = (j < 2 ? -1 : 1) * radius
         corner.set(c * x - s * y, s * x + c * y, 0).applyQuaternion(camera.quaternion).add(p)
         positions.setXYZ(i * 4 + j, corner.x, corner.y, corner.z)

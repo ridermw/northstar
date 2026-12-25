@@ -1,50 +1,107 @@
 import * as T from 'three';
 import type { Context, Part } from '../core/types';
 import { crowd } from './crowd.ts';
-import { handoff } from './handoff.ts';
+import { handoff, landing, walk } from './handoff.ts';
 import { team, deerX } from './team.ts';
 import type { Spectator } from './placement.ts';
 
-function contacts(root: T.Group, people: Spectator[]) {
-  const size = 32;
+// Original procedural snow decals, shared by the entire square. The long axis
+// runs along local +Z, with the texture's first row at the toe of the print.
+function stamp(root: T.Group, name: string, count: number, pixel: (x: number, z: number) => number[]) {
+  const size = 64;
   const rgba = new Uint8Array(size * size * 4);
   for (let i = 0; i < size * size; i++) {
     const x = ((i % size) + .5) / size * 2 - 1;
-    const y = (Math.floor(i / size) + .5) / size * 2 - 1;
-    rgba.set([255, 255, 255, 172 * Math.max(0, 1 - x * x - y * y) ** 2], i * 4);
+    const z = 1 - (Math.floor(i / size) + .5) / size * 2;
+    rgba.set(pixel(x, z), i * 4);
   }
   const map = new T.DataTexture(rgba, size, size);
+  map.generateMipmaps = true;
+  map.minFilter = T.LinearMipmapLinearFilter;
   map.magFilter = T.LinearFilter;
   map.needsUpdate = true;
-  const material = new T.MeshBasicMaterial({ color: 0x0b1020, map, transparent: true, depthWrite: false });
-  const shadowCount = people.length + 3 + 3 + deerX.length * 2 + 1;
-  const shadows = new T.InstancedMesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), material, shadowCount);
-  // Darken the snow after the additive light pools, not the soles above them.
-  shadows.renderOrder = 2;
+  const material = new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+  const batch = new T.InstancedMesh(new T.PlaneGeometry().rotateX(-Math.PI / 2), material, count);
+  batch.name = name;
+  batch.renderOrder = 2;
+  batch.count = 0;
+  root.add(batch);
   const matrix = new T.Matrix4();
-  let n = 0;
-  function oval(x: number, z: number, w: number, d: number, y = .018) {
-    shadows.setMatrixAt(n++, matrix.makeScale(w, 1, d).setPosition(x, y, z));
+  function put(x: number, z: number, w: number, d: number, yaw = 0, slot = batch.count++) {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    batch.setMatrixAt(slot, matrix.set(w*c, 0, d*s, x, 0, 1, 0, .004, -w*s, 0, d*c, z, 0, 0, 0, 1));
   }
-  for (const p of people) oval(p.x, p.z, 1.08 * p.width, .95 * p.width);
-  oval(0, 28, 1.55, 1.3);
-  for (const s of [-1, 1]) oval(.202 * s, 28.078, .59, .86, .067);
-  oval(3, 28, 4.63, 2.62);
-  for (const s of [-1, 1]) oval(3, 28 + .737 * s, 4.95, .46);
-  for (const x of deerX) for (const s of [-1, 1]) oval(x, 28 + s * .748, 2.35, 1.15);
-  oval(-3.15, 28.209, 1.04, .94);
-  shadows.name = 'Cast contacts';
-  root.add(shadows);
-  let lastX = -3.15;
-  function moveCourier(x: number) {
+  return { batch, put, dispose() { map.dispose(); material.dispose(); } };
+}
+
+function contacts(root: T.Group, people: Spectator[]) {
+  const soft = (x: number, z: number) => Math.max(0, 1 - x*x - z*z) ** 2;
+  const shade = stamp(root, 'Tree light shadows', people.length + 2, (x, z) => {
+    const core = soft(x / .68, (z + .51) / .43);
+    const penumbra = soft(x, (z + .15) / .83);
+    const cast = soft(x / .82, (z - .22) / .78);
+    return [2, 4, 13, 134 * core + 67 * penumbra + 70 * cast];
+  });
+  function shadow(x: number, z: number, width: number, height: number, yaw: number, slot?: number) {
+    const length = height * 2.33;
+    shade.put(x + .255 * length * Math.sin(yaw), z + .255 * length * Math.cos(yaw), 1.34 * width, length, yaw, slot);
+  }
+  for (const p of people) shadow(p.x, p.z, p.width, p.height, Math.atan2(p.x, p.z));
+  shadow(0, 28, 1.59, 1.48, .65);
+  shadow(walk.start, walk.z, 1, .93, -.56);
+
+  const contact = stamp(root, 'Cast contacts', 5 + deerX.length * 10,
+    (x, z) => [1, 2, 8, 208 * soft(x, z)]);
+  for (const s of [-1, 1]) contact.put(.202 * s, 28.078, .61, .87);
+  contact.put(3, 28, 4.63, 2.62);
+  for (const s of [-1, 1]) contact.put(3, 28 + .737 * s, 5.65, .46);
+  for (const x of deerX) for (const s of [-1, 1]) {
+    const z = 28 + s * .748;
+    contact.put(x + .14, z + .16, 2.77, 1.62, -.21);
+    for (const side of [-1, 1]) for (const end of [-1, 1]) {
+      contact.put(x + end * (.401 + .079 * side), z + side * .15, .42, .35);
+    }
+  }
+
+  const tracks = stamp(root, 'Tracks in snow', Math.ceil(people.length / 6) * 4 + 24, (x, z) => {
+    // Two lobes, a scalloped heel and a brighter lip of compressed snow.
+    const tread = Math.min(Math.hypot(x / .71, (z - .28) / .51), Math.hypot(x / .61, (z + .45) / .3));
+    const edge = tread + .035 * Math.sin(26 * z + 12 * x);
+    if (edge > 1) return [210, 225, 255, 53 * Math.max(0, 1 - 4 * (edge - 1))];
+    return [9, 17, 35, 39 + 33 * edge ** 2 + 10 * Math.cos(33 * z)];
+  });
+  for (let i = 0; i < people.length; i += 6) {
+    const p = people[i];
+    const yaw = p.yaw + .28 * Math.sin(p.phase);
+    for (let j = 1; j <= 4; j++) {
+      const side = j % 2 ? .09 : -.09, back = j * .31 * p.height;
+      tracks.put(p.x + side * Math.cos(yaw) - back * Math.sin(yaw), p.z - side * Math.sin(yaw) - back * Math.cos(yaw),
+        .24 * p.width, .34 * p.width, yaw + side);
+    }
+  }
+  for (let i = 1; i <= 6; i++) {
+    const side = i % 2 ? 1 : -1;
+    tracks.put(.195 * side + .051 * i * i, 28.02 - .435 * i, .393, .56, -.23 * i + .12 * side);
+  }
+  for (let i = -6; i < 0; i++) tracks.put(walk.start + i * .286, walk.z + (i % 2 ? .09 : -.09), .233, .344, 1.42);
+  const oldTracks = tracks.batch.count;
+  for (let i = 1; i <= walk.steps; i++) {
+    const side = i % 2 ? -1 : 1;
+    tracks.put(walk.start + landing(i) + .034 + side * .032, walk.z + .013 - side * .084, .233, .344, 1.21);
+  }
+  let lastX = walk.start;
+  function moveCourier({ x, steps }: { x: number; steps: number }) {
+    tracks.batch.count = oldTracks + steps;
     if (x === lastX) return;
     lastX = x;
-    shadows.setMatrixAt(n - 1, matrix.makeScale(1.04, 1, .94).setPosition(x, .018, 28.209));
-    shadows.instanceMatrix.clearUpdateRanges();
-    shadows.instanceMatrix.addUpdateRange((n - 1) * 16, 16);
-    shadows.instanceMatrix.needsUpdate = true;
+    const slot = shade.batch.count - 1;
+    shadow(x, walk.z, 1, .93, -.56, slot);
+    shade.batch.instanceMatrix.clearUpdateRanges();
+    shade.batch.instanceMatrix.addUpdateRange(slot * 16, 16);
+    shade.batch.instanceMatrix.needsUpdate = true;
   }
-  return { map, material, moveCourier };
+  return { moveCourier, dispose() { shade.dispose(); contact.dispose(); tracks.dispose(); } };
 }
 
 export function createCast(ctx: Context): Part {
@@ -79,8 +136,7 @@ export function createCast(ctx: Context): Part {
       });
       cloth.dispose();
       trim.dispose();
-      shadow.map.dispose();
-      shadow.material.dispose();
+      shadow.dispose();
     },
   };
 }

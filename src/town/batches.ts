@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { treeRadius } from './layout.ts'
 
 export class Batch {
   private matrices: number[] = []
@@ -44,6 +45,45 @@ export function texture(data: Uint8Array, width: number, height: number) {
   return map
 }
 
+// A single folded profile replaces the overlapping slate and snow boxes on
+// each roof pitch. The rolled edge is lit above and in shadow underneath.
+function roofPitch() {
+  const profile = [
+    [-0.5, -0.5, 0.08], [-0.5, 0.32, 0.62], [-0.23, 0.51, 0.92],
+    [0.44, 0.42, 0.86], [0.5, 0.27, 1], [0.5, -0.02, 0.66], [0.49, -0.5, 0.06],
+  ]
+  const position = [], colors = [], indices = []
+  for (const [i, [x, y, color]] of profile.entries()) {
+    const v = 2 * i
+    for (const z of [-0.5, 0.5]) {
+      position.push(x, y, z)
+      const value = color * (1 + 0.15 * z)
+      colors.push(value, value, value)
+    }
+    if (i) indices.push(v - 2, v - 1, v, v, v - 1, v + 1)
+  }
+  const last = 2 * (profile.length - 1)
+  indices.push(last, last + 1, 0, 0, last + 1, 1)
+  // Separate end boards keep the snow normals from curling at the gables.
+  for (const z of [-0.5, 0.5]) {
+    const v = position.length / 3
+    for (const [x, y, color] of profile) {
+      position.push(x, y, z)
+      colors.push(color * 0.66, color * 0.71, color * 0.82)
+    }
+    for (let i = 1; i < profile.length - 1; i++) {
+      if (z < 0) indices.push(v, v + i, v + i + 1)
+      else indices.push(v, v + i + 1, v + i)
+    }
+  }
+  const geometry = new T.BufferGeometry()
+  geometry.setAttribute('position', new T.Float32BufferAttribute(position, 3))
+  geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  geometry.setIndex(indices)
+  geometry.computeVertexNormals()
+  return geometry
+}
+
 // The warm core stays readable below a pixel on the ridge. Negative sizes are
 // diffuse spills over windows; the one large source is the star's diffraction.
 function lightMaterial(time: T.IUniform<number>) {
@@ -53,27 +93,38 @@ function lightMaterial(time: T.IUniform<number>) {
     vertexShader: `
       uniform float height;
       uniform float time;
-      attribute vec2 lamp;
-      varying vec3 light;
+      attribute vec3 lamp;
+      varying vec4 light;
       void main() {
         vec4 p = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * p;
         float depth = max(0.1, -p.z);
         float size = abs(lamp.x) * height * 0.5 * projectionMatrix[1][1] / depth;
-        gl_PointSize = clamp(size, lamp.x > 0.0 ? 3.5 : 1.0, 180.0);
+        float minimum = lamp.z > 0.5 ? mix(2.75, 7.5, smoothstep(1.6, 6.4, lamp.x)) : 3.5;
+        float maximum = lamp.z > 0.5 && lamp.x < 10.0 ? 112.0 : 180.0;
+        gl_PointSize = clamp(size, lamp.x > 0.0 ? minimum : 1.0, maximum);
         float flicker = lamp.x < 0.0 ? 1.0 : 0.94 + 0.12 * sin(time * 2.1 + lamp.y * 80.0);
-        light = vec3(lamp.x, lamp.y, flicker * (1.0 - smoothstep(340.0, 1080.0, depth)));
+        light = vec4(lamp.x, lamp.y, flicker * (1.0 - smoothstep(340.0, 1080.0, depth)), lamp.z);
       }`,
     fragmentShader: `
-      varying vec3 light;
+      varying vec4 light;
       void main() {
         vec2 uv = abs(gl_PointCoord * 2.0 - 1.0);
         float r = length(uv);
-        float halo = pow(max(0.0, 1.0 - r), 3.0);
+        float falloff = max(0.0, 1.0 - r);
+        float halo = falloff * falloff * falloff;
         vec3 gold = vec3(1.0, 0.47 + 0.19 * light.y, 0.14 + 0.13 * light.y);
         vec3 rgb = gold * halo * 0.37;
         if (light.x < 0.0) {
           rgb *= 0.36;
+        } else if (light.w > 0.5 && light.x < 10.0) {
+          float accent = smoothstep(2.4, 5.4, light.x);
+          vec3 wick = vec3(1.0, 0.68 + 0.2 * light.y, 0.27 + 0.23 * light.y);
+          float core = 1.0 - smoothstep(0.03, mix(0.34, 0.15, accent), r);
+          rgb = wick * core + vec3(1.0, 0.49, 0.14) * halo * (0.24 + 0.45 * accent);
+          if (light.x > 3.0) {
+            rgb += accent * wick * exp(-min(uv.x, uv.y) * 38.0) * halo * 0.9;
+          }
         } else {
           rgb += vec3(1.0, 0.89, 0.63) * (1.0 - smoothstep(0.045, 0.24, r));
           if (light.x > 10.0) {
@@ -86,6 +137,35 @@ function lightMaterial(time: T.IUniform<number>) {
   })
 }
 
+// A shared lacquer response for the baubles and gilded finials. The broad
+// reflection of the snow stays below the sharp, warm highlight as we orbit.
+function lacquer() {
+  return new T.ShaderMaterial({
+    vertexShader: `
+      varying vec3 facing;
+      varying vec3 pigment;
+      void main() {
+        mat4 mv = modelViewMatrix * instanceMatrix;
+        facing = normalize(mat3(mv) * normal);
+        pigment = instanceColor;
+        gl_Position = projectionMatrix * mv * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      varying vec3 facing;
+      varying vec3 pigment;
+      void main() {
+        vec3 n = normalize(facing);
+        float rim = pow(1.0 - max(0.0, n.z), 3.0);
+        float glint = max(0.0, dot(n, normalize(vec3(-0.5, 0.56, 0.8))));
+        vec3 color = pigment * (0.26 + 0.59 * smoothstep(-0.3, 0.86, n.y));
+        color += vec3(0.11, 0.10, 0.13) * (rim + smoothstep(0.42, 0.9, -n.y));
+        color += vec3(1.0, 0.75, 0.37) * (pow(glint, 72.0) + 0.12 * pow(glint, 9.0));
+        gl_FragColor = vec4(color, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  })
+}
+
 export class TownKit {
   readonly time = { value: 0 }
   private batches: Batch[] = []
@@ -93,8 +173,8 @@ export class TownKit {
   private params: number[] = []
   private surface = new T.MeshLambertMaterial()
   boxes = this.batch(new T.BoxGeometry())
-  brass = this.batch(new T.SphereGeometry(0.5, 8, 5),
-    new T.MeshPhongMaterial({ specular: 0xffdfac, shininess: 18, emissive: 0x351500 }))
+  roofs = this.batch(roofPitch(), new T.MeshLambertMaterial({ vertexColors: true }))
+  brass = this.batch(new T.SphereGeometry(0.5, 8, 4), lacquer())
   needles = this.batch(new T.ConeGeometry(0.5, 1, 8))
   glow = this.batch(new T.OctahedronGeometry(0.5), new T.MeshBasicMaterial())
 
@@ -106,7 +186,7 @@ export class TownKit {
 
   light(x: number, y: number, z: number, size: number) {
     this.sources.push(x, y, z)
-    this.params.push(size, Math.abs(Math.sin(47 * x + y * 12 + z)))
+    this.params.push(size, Math.abs(Math.sin(47 * x + y * 12 + z)), x * x + z * z <= treeRadius ** 2 ? 1 : 0)
   }
 
   finish(scene: T.Scene, renderer: T.WebGLRenderer) {
@@ -115,7 +195,7 @@ export class TownKit {
     const meshes = this.batches.map(batch => batch.build())
     const geometry = new T.BufferGeometry()
     geometry.setAttribute('position', new T.Float32BufferAttribute(this.sources, 3))
-    geometry.setAttribute('lamp', new T.Float32BufferAttribute(this.params, 2))
+    geometry.setAttribute('lamp', new T.Float32BufferAttribute(this.params, 3))
     const material = lightMaterial(this.time)
     group.add(...meshes, new T.Points(geometry, material))
     scene.add(group)

@@ -65,8 +65,10 @@ test('quality thins the same forest; a reload never duplicates snow', () => {
         if (frustum.containsPoint(p)) treesInFrame++
         if (stand.name === 'Framing firs') {
           const tip = new Vector3(0, 1, 0).applyMatrix4(matrix).project(camera)
-          if (p.x < 0) assert.ok(tip.x < -.69)
-          else assert.ok(tip.x > .82 && tip.y < -.7)
+          if (p.x < 0) {
+            assert.ok(tip.x < -.69 && tip.x > -1.1, `Opening left frame: ${tip.x}`)
+            assert.ok(tip.y < 1 && tip.y > -.66)
+          } else assert.ok(tip.x>.82 && tip.y<-.7, `Opening lower right: ${tip.toArray()}`)
         }
       }
     }

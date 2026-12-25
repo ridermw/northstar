@@ -9,13 +9,13 @@ function groundPatch(warm: boolean) {
   for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
     const u = (x - 31.5) / 32, v = (y - 31.5) / 32
     const r = (u ** 6 + v ** 6) ** (1 / 6)
-    const falloff = Math.max(0, Math.min(1, (1 - r) / 0.56))
+    const falloff = Math.max(0, Math.min(1, (1 - r) / 0.58))
     const alpha = warm ? Math.max(0, 1 - Math.hypot(u, v)) ** 2 : falloff ** 2
     pixels.set([255, 255, 255, Math.round(alpha * 255)], (64 * y + x) * 4)
   }
   return new T.MeshBasicMaterial({
     map: texture(pixels, 64, 64), transparent: true, depthWrite: false,
-    opacity: warm ? 0.42 : 0.73, fog: !warm,
+    opacity: warm ? 0.48 : 0.86, fog: !warm,
     blending: warm ? T.AdditiveBlending : T.NormalBlending,
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   })
@@ -85,7 +85,7 @@ export class Winter {
   }
 
   foundation(f: Frame, width: number, depth: number, banks = true) {
-    f.put(this.shadow, 0x0c162f, 0, 0.027, 0, width * 2.05, 1, depth * 2.03)
+    f.put(this.shadow, 0x091329, 0, 0.027, 0, width * 2.17, 1, depth * 2.17)
     if (!banks) return
     for (const side of [-1, 1]) {
       const x = side * (width / 2 - 0.1)
@@ -100,8 +100,26 @@ export class Winter {
     }
   }
 
+  // The moon is high in the north-west. A second, wider penumbra reaches
+  // across the snow towards the water, independent of the house's rotation.
+  moonShadow(f: Frame, width: number, depth: number, height: number) {
+    const c = Math.abs(Math.cos(f.yaw)), s = Math.abs(Math.sin(f.yaw))
+    const w = c * width + s * depth, d = c * depth + s * width
+    this.shadow.add(0x111f38, f.x + height * 0.38, 0.026, f.z + height * 0.22,
+      w * 1.55 + height, 1, d * 1.7 + height * 0.6, -0.28)
+  }
+
   spill(f: Frame, x: number, z: number, w: number, d: number) {
     f.put(this.pool, 0xffa04d, x, 0.051, z, w, 1, d)
+  }
+
+  // Stand the same lamp falloff against the masonry. Two overlapping lobes
+  // give a narrow hot foot and a softer wash above without extra scene lights.
+  uplight(face: Frame, x: number, w: number, height: number) {
+    face.put(this.pool, 0xffad5d, x, height * 0.25, 0.055, w, 1, height * 1.5, 0, Math.PI / 2)
+    face.put(this.pool, 0xffc077, x, 1.3, 0.063, w * 0.52, 1, 5, 0, Math.PI / 2)
+    face.light(x, 0.52, 0.73, 2.6)
+    this.spill(face, x, 0.76, w + 1.3, 6.4)
   }
 
   chimney(f: Frame, height: number, factory: boolean) {

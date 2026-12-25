@@ -39,6 +39,7 @@ function start() {
   function dispose() {
     if (window.northstar !== ctx) return
     window.removeEventListener('resize', fit)
+    renderer.domElement.removeEventListener('webglcontextrestored', fit)
     delete window.northstar
     try {
       stop?.()
@@ -54,10 +55,11 @@ function start() {
   try {
     fit()
     window.addEventListener('resize', fit)
+    renderer.domElement.addEventListener('webglcontextrestored', fit)
     stop = run(ctx, createWorld(ctx), error => {
       dispose()
       report(error)
-    })
+    }, params)
   } catch (error) {
     dispose()
     throw error

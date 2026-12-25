@@ -25,6 +25,7 @@ export function clearOfRoutes(f: Footprint) {
 
 export function townLots(seed: number) {
   const random = randomStream(seed)
+  const frontage = randomStream(seed + 876)
   const lots = []
   const occupied: Footprint[] = [hall, chapel]
   for (const row of [-109, -90, -71, -52, -34, -15, 15, 34, 53, 73, 96]) {
@@ -44,7 +45,15 @@ export function townLots(seed: number) {
         const lot = { x, z, halfX, halfZ, w, d, yaw, factory }
         if (Math.abs(x) + halfX > 185 || z - halfZ < -118 || z + halfZ > 108 ||
             !clearOfRoutes(lot) || occupied.some(other => overlaps(other, lot))) continue
-        lots.push(lot)
+        // Long-side shops and narrow fishermen's houses share the same plots.
+        // Exchange the eave and porch allowances with the axes when turning.
+        const crosswise = !turned && frontage() < (row > 65 ? 0.42 : 0.31)
+        const setback = row > 65 ? frontage() ** 2 * 0.22 : frontage() * 0.09
+        lots.push({ ...lot,
+          yaw: crosswise ? yaw + Math.PI / 2 : yaw,
+          w: (crosswise ? d + 0.8 : w) * (1 - setback),
+          d: (crosswise ? w - 0.8 : d) * (1 - setback * 0.65),
+        })
         occupied.push(lot)
       }
     }
@@ -72,4 +81,47 @@ export function marketLots(houses: Footprint[]) {
     }
   }
   return stalls
+}
+
+type House = ReturnType<typeof townLots>[number]
+type Annex = Footprint & { hosts: House[] }
+
+// Party walls overlap their host by a few decimetres to close the joint even
+// when the houses face slightly different ways. Other lots remain off limits.
+export function annexLots(houses: House[], seed: number) {
+  const random = randomStream(seed + 210)
+  const occupied: Footprint[] = [hall, chapel, ...houses, ...marketLots(houses)]
+  const wings: Annex[] = []
+  function place(wing: Annex) {
+    if (!clearOfRoutes(wing) || wing.z + wing.halfZ > 108 || wing.z - wing.halfZ < -118 ||
+        occupied.some(lot => !wing.hosts.some(host => host === lot) && overlaps(lot, wing))) return
+    occupied.push(wing)
+    wings.push(wing)
+  }
+
+  const blocks = houses.map(host => {
+    const turned = Math.abs(Math.sin(host.yaw)) > 0.5
+    return { host, x: host.x, z: host.z, w: turned ? host.d : host.w, d: turned ? host.w : host.d }
+  })
+  for (const a of blocks) {
+    const b = blocks.find(b => b.x > a.x && b.x - a.x < 23 && Math.abs(a.z - b.z) < 4)
+    if (!b || random() > (a.z > 50 ? 0.84 : 0.56)) continue
+    const left = a.x + a.w / 2, right = b.x - b.w / 2
+    const back = Math.max(a.z - a.d / 2, b.z - b.d / 2)
+    const front = Math.min(a.z + a.d / 2, b.z + b.d / 2) + random() * 1.5
+    const depth = Math.min(front - back, 5.4 + random() * 4)
+    if (right - left < 3 || depth < 4.2) continue
+    place({ x: (left + right) / 2, z: front - depth / 2, halfX: (right - left) / 2 + 1.13,
+      halfZ: depth / 2 + 1.1, hosts: [a.host, b.host] })
+  }
+  // Front rooms extend into the wider setback on the last two streets.
+  for (const a of blocks) {
+    if (a.z < 69 || random() > 0.62) continue
+    const start = a.z + a.d / 2 - 1.52
+    const depth = Math.min(108 - start, 5.5 + random() * 3.8)
+    if (depth < 4.8) continue
+    place({ x: a.x + (random() - 0.5) * 1.6, z: start + depth / 2,
+      halfX: Math.min(a.w / 2 - 0.4, 3.1 + random() * 1.3), halfZ: depth / 2, hosts: [a.host] })
+  }
+  return wings
 }

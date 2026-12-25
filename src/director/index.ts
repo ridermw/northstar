@@ -10,7 +10,7 @@ export function createDirector(ctx: Context): Part & { go: (mode: Mode) => void;
   let mode: Mode = 'tour'
 
   function update(t: number) {
-    if (mode === 'train') followTrain(ctx.camera, trainPose(t))
+    if (mode === 'train') followTrain(ctx.camera, trainPose(t), t)
     else tour(ctx.camera, mode === 'tour' ? t : stills[mode])
   }
 

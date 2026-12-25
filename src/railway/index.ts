@@ -12,7 +12,7 @@ export function createRailway(ctx: Context): Part {
   const root = new THREE.Group()
   root.name = 'Railway'
   buildRailway(root, ctx.seed)
-  const train = buildTrain(root)
+  const train = buildTrain(root, ctx.seed)
   const exhaust = buildEffects(root, train.engine, ctx.camera, ctx.seed)
   ctx.scene.add(root)
   function update(t: number) {

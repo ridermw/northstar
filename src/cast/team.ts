@@ -1,28 +1,79 @@
 import * as T from 'three';
-import { compass, gift, gold } from './handoff.ts';
+import { compass, gold } from './handoff.ts';
 import { Model, type Point } from './model.ts';
 
 const lacquer = 0xc0212d, velvet = 0x781326, bridle = 0x492328, ivory = 0xffd9a1;
+const scarlet = 0xf33227, shearling = 0xffedc9;
 export const deerX = [6.1, 8.64, 11.18, 13.72];
+
+// A single stitched surface per cushion. The two diagonal seams meet at
+// recessed brass buttons, with the velvet puffed up between the stitches.
+function quilt(m: Model, rows: number, color: number, point: (u: number, v: number, rise: number) => Point) {
+  const positions: number[] = [], indices: number[] = [];
+  const width = 18, height = rows * 6;
+  for (let j = 0; j <= height; j++) for (let i = 0; i <= width; i++) {
+    const u = i / width - .5, v = j / height - .5;
+    const a = Math.sin((i + j) * Math.PI / 6), b = Math.sin((i - j) * Math.PI / 6);
+    const edge = Math.min(1, i, j, width - i, height - j);
+    const depth = edge * (.023 + .052 * Math.sqrt(Math.abs(a * b)));
+    positions.push(...point(u, v, depth));
+    const k = j * (width + 1) + i;
+    if (i < width && j < height) indices.push(k, k + 1, k + width + 1, k + 1, k + width + 2, k + width + 1);
+    if (edge && (i + j) % 6 === 0 && (i - j) % 6 === 0) {
+      m.ball(gold, point(u, v, .032), .027, .027, .027, 5);
+    }
+  }
+  const padding = new T.BufferGeometry();
+  padding.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
+  padding.setIndex(indices);
+  padding.computeVertexNormals();
+  m.add(padding, color);
+  for (const direction of [-1, 1]) {
+    for (let line = 1 - rows; line < 3; line++) {
+      const stitch = (t: number) => point((line + t) / 3 - .5, direction * (t / rows - .5), .025);
+      m.rod(velvet, stitch(Math.max(0, -line)), stitch(Math.min(3 - line, rows)), .008, .008, 4, true);
+    }
+  }
+}
 
 function sleigh(m: Model) {
   m.box(velvet, [2.98, .516, 0], 2.66, .223, 1.41);
   m.box(lacquer, [1.818, 1.03, 0], .169, 1.22, 1.46, .23);
   m.box(lacquer, [4.226, .836, 0], .146, .835, 1.46, -.185);
-  m.box(velvet, [3.28, .84, 0], .644, .433, 1.42);
-  m.box(velvet, [2.977, 1.162, 0], .192, .83, 1.45, .154);
-  m.rod(gold, [1.677, 1.622, -.77], [1.677, 1.622, .77], .06);
-  for (const z of [-.56, 0, .56]) {
-    m.rod(gold, [1.825, .604, z], [1.605, 1.579, z], .025);
-    m.ball(gold, [1.696, 1.179, z], .066);
+  m.box(velvet, [3.36, .857, 0], .786, .481, 1.42);
+  m.box(velvet, [2.971, 1.292, 0], .192, .931, 1.39, .154);
+  quilt(m, 2, 0xef3641, (u, v, rise) => [3.39 + .717 * v, 1.094 + rise * 1.39, 1.327 * u]);
+  quilt(m, 2, 0xdc2036, (u, v, rise) => [3.051 + .099 * v + rise, 1.417 - .624 * v, 1.311 * u]);
+  quilt(m, 3, 0xc61a31, (u, v, rise) => [1.719 - .223 * v - rise, 1.081 + .953 * v, 1.349 * u]);
+  for (const s of [-1, 1]) {
+    const z = .652 * s;
+    m.rod(gold, [1.827, .584, z], [1.597, 1.589, z], .032);
+    m.rod(lacquer, [3.147, 1.084, z], [3.002, 1.747, z], .067, .072);
+    m.rod(gold, [3.16, 1.084, z], [3.023, 1.745, z], .047);
   }
-  m.rod(gold, [4.3, 1.238, -.77], [4.3, 1.238, .77], .058);
-  m.ball(0xa06038, [2.325, 1.068, -.184], .582, .678, .498, 16);
-  m.rod(0xb37647, [2.325, 1.592, -.184], [2.238, 1.913, -.184], .101, .245);
-  m.ball(lacquer, [2.274, 1.694, -.184], .158, .063, .153);
-  gift(m, [2.522, 1.373, .378], .54, 0x227965, gold);
-  gift(m, [2.515, 1.734, .369], .405, gold, lacquer);
-  gift(m, [1.986, 1.455, .389], .48, lacquer, ivory);
+  m.rod(lacquer, [2.938, 1.719, -.685], [2.938, 1.719, .685], .102, .102, 12);
+  m.rod(gold, [3.024, 1.766, -.68], [3.024, 1.766, .68], .031);
+  m.rod(lacquer, [3.722, 1.086, -.66], [3.722, 1.086, .66], .097, .097, 10);
+  m.rod(gold, [3.788, 1.149, -.661], [3.788, 1.149, .661], .023);
+  m.rod(gold, [1.677, 1.622, -.77], [1.677, 1.622, .77], .086, .086, 12);
+  m.rod(gold, [4.3, 1.238, -.77], [4.3, 1.238, .77], .077, .077, 12);
+  // Cinched mail sack behind the driver. The wrapped presents stay under the fir.
+  m.ball(0x99603c, [2.325, 1.104, 0], .582, .678, .622, 16);
+  m.rod(0xb37647, [2.325, 1.641, 0], [2.238, 1.997, 0], .101, .226);
+  m.ball(scarlet, [2.286, 1.76, 0], .18, .061, .183);
+  m.ball(0x613223, [2.234, 1.998, 0], .189, .061, .189, 9, .248);
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4;
+    m.ball(0xbd804b, [2.232 + .203 * Math.sin(a), 1.988 + .051 * Math.sin(a), .203 * Math.cos(a)], .092, .063, .093, 6);
+    m.curve(0xca8b4e, .013, [2.325 + .565 * Math.sin(a), 1.27, .603 * Math.cos(a)],
+      [2.325 + .451 * Math.sin(a), 1.536, .484 * Math.cos(a)], [2.286 + .13 * Math.sin(a), 1.755, .138 * Math.cos(a)]);
+  }
+  for (const s of [-1, 1]) {
+    m.curve(scarlet, .028, [2.29, 1.76, .17], [2.29 + .191 * s, 1.828, .172],
+      [2.29 + .212 * s, 1.731, .215], [2.29, 1.76, .17]);
+    m.curve(lacquer, .029, [2.29, 1.76, .17], [2.29 + .092 * s, 1.688, .32], [2.29 + .142 * s, 1.555, .462]);
+  }
+  m.ball(gold, [2.29, 1.76, .2], .054, .054, .048, 6);
 
   for (const s of [-1, 1]) {
     const z = s * .737;
@@ -36,7 +87,18 @@ function sleigh(m: Model) {
     // Extruded panels are unindexed, unlike the turned pieces in the same batch.
     wall.setIndex(Array.from({length: wall.attributes.position.count}, (_, i) => i));
     m.add(wall.translate(0, 0, z - .04), lacquer);
-    m.curve(gold, .055, [1.68, 1.625, z], [2.178, 1.536, z], [3.17, 1.112, z], [3.757, 1.032, z], [4.306, 1.245, z]);
+    m.curve(gold, .081, [1.68, 1.625, z], [2.178, 1.536, z], [3.17, 1.112, z], [3.757, 1.032, z], [4.306, 1.245, z]);
+    const trim = z + .046 * s;
+    m.curve(0xffe294, .023, [1.68, 1.674, trim], [2.178, 1.585, trim], [3.17, 1.161, trim], [3.757, 1.081, trim], [4.306, 1.294, trim]);
+    m.curve(velvet, .039, [1.72, 1.497, trim], [2.178, 1.407, trim], [3.17, .983, trim], [3.757, .903, trim], [4.282, 1.116, trim]);
+    m.curve(gold, .018, [2.757, .899, trim], [3.521, .719, trim], [3.973, .808, trim], [4.008, .728, trim], [3.912, .707, trim]);
+    m.curve(gold, .018, [2.353, 1.024, trim], [2.055, 1.222, trim], [1.958, 1.16, trim], [2.05, 1.087, trim]);
+    m.ball(gold, [1.677, 1.622, z], .123, .123, .123, 10);
+    m.ball(gold, [4.305, 1.247, z], .106, .106, .106, 10);
+    m.ball(scarlet, [1.677, 1.622, z + .099 * s], .071, .071, .038, 8);
+    m.ball(scarlet, [4.305, 1.247, z + .088 * s], .059, .059, .036, 8);
+    m.rod(gold, [1.687, 1.614, trim], [1.911, .47, trim], .032);
+    m.rod(gold, [4.304, 1.245, trim], [4.15, .47, trim], .032);
     m.rod(gold, [1.647, .438, z], [4.29, .438, z], .048);
     for (const x of [1.955, 2.937, 3.921]) {
       m.rod(gold, [x - .179, .08, z], [x, .457, z], .053);
@@ -44,66 +106,98 @@ function sleigh(m: Model) {
     }
     m.curve(gold, .059, [1.207, .18, z], [1.571, .07, z], [2.997, .06, z], [4.311, .074, z],
       [4.722, .263, z], [4.792, .57, z], [4.582, .72, z], [4.46, .609, z], [4.542, .521, z]);
+    m.box(0xa95525, [2.96, .024, z], 2.713, .048, .107);
     m.ball(gold, [1.207, .18, z], .077);
     m.curve(gold, .033, [1.207, .18, z], [1.389, .325, z], [1.747, .437, z]);
-    for (let i = 0; i < 9; i++) m.ball(gold, [2.016 + .246 * i, .584, z * 1.066], .03);
-    compass(m, [2.552, .956, z + .082 * s], .225);
+    for (let i = 0; i < 9; i++) m.ball(gold, [2.016 + .246 * i, .584, z * 1.066], .03, .03, .03, 5);
+    m.add(new T.TorusGeometry(.209, .019, 5, 20).translate(2.552, .956, z + .075 * s), gold);
+    compass(m, [2.552, .956, z + .082 * s], .207);
   }
+}
+
+// A low brow tine sweeps over the nose, while the taller beam bends back
+// before forking. Stagger the two crowns so they read in a side view.
+function antler(head: Model, index: number, side: number) {
+  const span = .369 + .054 * Math.cos(index * 1.71);
+  const height = .84 + .083 * Math.sin(index * 2.2) + side * .035;
+  const rake = -.43 + .072 * side + .052 * Math.cos(index * 2.64);
+  const root: Point = [-.053, .215, .091 * side];
+  const burr: Point = [-.093, .353, .181 * side];
+  const bend: Point = [rake * .62, height * .553, span * .84 * side];
+  const elbow: Point = [rake, height * .763, span * side];
+  const crown: Point = [rake + .038, height, span * 1.119 * side];
+  const brow: Point = [.129, .423, .218 * side];
+  const wood = 0x995539, honey = 0xd69554, bone = 0xffcd88;
+  head.rod(wood, root, burr, .065, .047, 6, true);
+  head.rod(honey, burr, bend, .051, .044, 6, true);
+  head.rod(honey, bend, elbow, .046, .039, 6, true);
+  head.rod(bone, elbow, crown, .041, .032, 6, true);
+  head.rod(bone, crown, [rake + .185, height + .129, span * 1.047 * side], .035, .005, 5);
+  head.rod(bone, crown, [rake - .078, height + .154, span * 1.2 * side], .029, .005, 5);
+  head.rod(bone, elbow, [rake - .223, height * .887, span * 1.17 * side], .034, .005, 5);
+  head.rod(honey, bend, [rake * .49, height * .814, span * .742 * side], .032, .006, 5);
+  head.rod(honey, burr, brow, .037, .026, 5, true);
+  head.rod(bone, brow, [.253, .561, .172 * side], .026, .005, 5);
+  head.rod(bone, brow, [.096, .564, .252 * side], .021, .004, 5);
 }
 
 function deer(m: Model, x: number, z: number, index: number, parent: T.Group, material: T.Material) {
   const coat = [0x9e512c, 0xbf7949, 0x88462e, 0xad663b, 0x804531, 0x9a5732, 0xc58250, 0x935033][index];
   const chest: Point = [x + .367, .998, z];
-  m.ball(coat, [x, .959, z], .719, .331, .273, 14);
-  m.ball(ivory, [x - .623, 1.114, z], .171, .095, .084, 10, -.43);
-  m.ball(ivory, [x + .49, 1.083, z], .231, .341, .211, 12, -.49);
-  m.rod(coat, chest, [x + .668, 1.547, z], .243, .146, 12);
-  m.rod(lacquer, [x + .482, 1.202, z], [x + .533, 1.295, z], .236, .222, 14);
-  m.ball(gold, [x + .731, 1.143, z], .078);
-  m.rod(bridle, [x + .731, 1.134, z], [x + .731, 1.147, z], .079);
-  m.ball(bridle, [x + .731, 1.071, z], .019);
-  m.add(new T.TorusGeometry(.317, .036, 6, 18).rotateY(Math.PI / 2)
-    .scale(1, 1.022, .821).translate(x + .102, .963, z), bridle);
+  m.ball(coat, [x, .959, z], .699, .323, .277, 12);
+  m.ball(shearling, [x - .629, 1.103, z], .136, .103, .096, 7, -.43);
+  m.rod(coat, chest, [x + .668, 1.547, z], .262, .163, 10, true);
+  m.ball(ivory, [x + .55, 1.063, z], .224, .37, .239, 10, -.38);
+  m.ball(shearling, [x + .625, 1.033, z], .167, .329, .194, 8, -.26);
+  m.rod(scarlet, [x + .482, 1.202, z], [x + .553, 1.327, z], .267, .229, 12);
+  m.rod(gold, [x + .54, 1.307, z], [x + .551, 1.328, z], .239, .235, 12, true);
+  m.ball(gold, [x + .777, 1.098, z], .091, .099, .091, 8);
+  m.rod(bridle, [x + .777, 1.085, z], [x + .777, 1.106, z], .093, .093, 8, true);
+  m.ball(bridle, [x + .777, .998, z], .025, .025, .025, 5);
+  m.add(new T.TorusGeometry(.318, .045, 5, 14).rotateY(Math.PI / 2)
+    .scale(1, 1.022, .86).translate(x + .102, .963, z), lacquer);
 
   for (const side of [-1, 1]) {
-    m.ball(gold, [x + .106, .948, z + side * .289], .061);
-    m.curve(bridle, .028, [x + .11, .95, z + side * .28], [x + .369, 1.082, z + side * .246], [x + .47, 1.252, z + side * .196]);
-    m.ball(gold, [x + .525, 1.24, z + side * .225], .047, .051, .04, 7);
+    m.ball(gold, [x + .106, .948, z + side * .298], .069, .069, .044, 7);
+    const join: Point = [x + .369, 1.082, z + side * .257];
+    m.rod(bridle, [x + .11, .95, z + side * .283], join, .035, .035, 5, true);
+    m.rod(bridle, join, [x + .47, 1.252, z + side * .233], .035, .035, 5, true);
+    m.ball(gold, [x + .525, 1.252, z + side * .247], .055, .063, .045, 6);
+    m.rod(ivory, [x + .58, 1.151, z + side * .205], [x + .534, .866, z + side * .22], .074, .009, 5);
     for (let j = 0; j < 3; j++) {
-      m.ball(ivory, [x - .184 - j * .117, 1.058 + (j % 2) * .052, z + side * (.246 - .023 * j)], .039, .021, .013, 6);
+      m.ball(ivory, [x - .184 - j * .117, 1.058 + (j % 2) * .052, z + side * (.246 - .023 * j)], .039, .021, .013, 5);
     }
     for (const end of [-1, 1]) {
       const h = x + end * .401, k = z + side * .15;
       const knee: Point = [h - .075, .468, k];
       const foot: Point = [h + .079 * side * end, .11, k];
-      m.ball(coat, [h, .842, k], .197, .287, .132, 10);
-      m.rod(coat, [h, .877, k], knee, .131, .059);
-      m.ball(coat, knee, .073);
-      m.rod(coat, knee, foot, .06, .047);
-      m.rod(ivory, [foot[0], .122, k], [foot[0] + (knee[0] - foot[0]) * .224, .19, k], .054, .055, 7);
-      m.rod(bridle, [foot[0] + .015, 0, k], [foot[0], .133, k], .089, .057);
+      m.ball(coat, [h, .842, k], .178, .287, .132, 7);
+      m.rod(coat, [h, .877, k], knee, .131, .059, 7, true);
+      m.ball(coat, knee, .071, .071, .071, 5);
+      m.rod(coat, knee, foot, .06, .047, 6, true);
+      m.rod(ivory, [foot[0], .122, k], [foot[0] + (knee[0] - foot[0]) * .224, .19, k], .054, .055, 6, true);
+      m.rod(bridle, [foot[0], 0, k], [foot[0], .133, k], .089, .057, 6);
     }
   }
 
   const head = new Model();
-  head.ball(coat, [.04, .068, 0], .265, .213, .177, 14, -.23);
-  head.ball(ivory, [.245, -.022, 0], .185, .121, .129, 12, -.27);
-  head.ball(0x281921, [.39, -.003, 0], .071, .065, .102);
-  head.add(new T.TorusGeometry(.128, .019, 6, 16).rotateY(Math.PI / 2).translate(.238, -.009, 0), bridle);
-  const span = .28 + index * .016;
+  head.ball(coat, [.016, .068, 0], .235, .222, .194, 11, -.32);
+  head.ball(ivory, [.224, -.046, 0], .183, .128, .157, 9, -.39);
+  head.ball(coat, [.191, .059, 0], .199, .096, .124, 8, -.52);
+  head.ball(0x30202a, [.361, -.034, 0], .079, .069, .135, 8, -.37);
+  head.ball(0x8b6660, [.388, .007, 0], .033, .019, .067, 5, -.42);
+  head.add(new T.TorusGeometry(.149, .021, 5, 12).rotateY(Math.PI / 2)
+    .rotateZ(-.36).translate(.21, .003, 0), lacquer);
   for (const s of [-1, 1]) {
-    head.ball(coat, [-.123, .167, s * .157], .157, .069, .087, 10, -.477);
-    head.ball(0xf6ae86, [-.149, .181, s * .219], .097, .036, .031, 7, -.477);
-    head.ball(0x2b1920, [.119, .099, s * .165], .038, .047, .026);
-    head.ball(0xfff3d6, [.13, .116, s * .19], .013);
-    head.ball(gold, [.235, -.01, s * .131], .034, .034, .022, 7);
-    head.rod(bridle, [-.106, .171, s * .137], [.232, -.012, s * .129], .019);
-    const fork: Point = [-.195, .462, span * s];
-    head.rod(0xd39959, [-.043, .22, s * .081], fork, .048, .037);
-    head.rod(0xd39959, fork, [-.389, .713 + .08 * Math.sin(index), (span + .044) * s], .04, .011);
-    head.rod(0xe8bc83, fork, [-.086, .684, (span + .018) * s], .031, .006);
-    head.rod(0xe8bc83, [-.132, .354, (.04 + span * .55) * s], [.084, .496, span * s * .834], .028, .008);
-    head.rod(0xe8bc83, [-.26, .546 + .027 * Math.sin(index), (span + .015) * s], [-.512, .581, span * s], .03, .006);
+    head.ball(coat, [-.151, .194, s * .173], .177, .071, .093, 7, -.561);
+    head.ball(0xffb785, [-.167, .211, s * .238], .112, .039, .032, 6, -.561);
+    head.ball(ivory, [.088, .158, s * .151], .076, .034, .028, 6, .29);
+    head.ball(0x241520, [.098, .111, s * .178], .046, .056, .028, 8);
+    head.ball(0xfff3d6, [.112, .132, s * .203], .016, .016, .012, 5);
+    head.ball(0x170f19, [.395, -.028, s * .109], .023, .023, .017, 5);
+    head.ball(gold, [.209, 0, s * .16], .042, .042, .026, 6);
+    head.rod(bridle, [-.116, .136, s * .171], [.211, -.005, s * .157], .018, .018, 5, true);
+    antler(head, index, s);
   }
   return head.mesh(`Reindeer ${index}`, material, parent, [x + .651, 1.483, z]);
 }
@@ -125,8 +219,16 @@ export function team(parent: T.Group, material: T.Material) {
   return (t: number) => {
     heads.forEach((head, i) => {
       const sniff = Math.max(0, Math.sin(t * (.63 + .027 * i) + 3.8 * i)) ** 6;
-      head.rotation.z = .085 * Math.sin(t * 1.8 + i * 1.61) - .075 - .24 * sniff;
-      head.rotation.y = .159 * Math.sin(t * (1.11 + .038 * i) + i * 3.4);
+      const cue = t % 90 - (i % 4) * .31 - (i >= 4 ? .38 : 0);
+      const alert = T.MathUtils.smoothstep(cue, 60.7, 61.6) - T.MathUtils.smoothstep(cue, 65, 68);
+      // The wheel pair hears the courier leave. Stagger the turn so the
+      // nearer rack opens in silhouette as the camera clears the seat.
+      const look = T.MathUtils.smoothstep(cue, 63.25, 65.1) - T.MathUtils.smoothstep(cue, 66.18, 67.95);
+      const glance = i === 4 ? .73 : i === 5 ? .28 : i === 0 ? -.12 : 0;
+      head.position.y = 1.483 + .016 * Math.sin(t * 2.25 + i * 1.73) + .031 * alert;
+      head.rotation.x = .036 * Math.sin(t * 1.27 + i * 2.16) + .13 * glance * look;
+      head.rotation.z = .085 * Math.sin(t * 1.8 + i * 1.61) - .075 - .24 * sniff * (1 - alert) + .17 * alert + .18 * glance * look;
+      head.rotation.y = .159 * Math.sin(t * (1.11 + .038 * i) + i * 3.4) + (i >= 4 ? -.12 : .12) * alert - glance * look;
     });
   };
 }
