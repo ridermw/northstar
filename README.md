@@ -1,8 +1,14 @@
 # Northstar
 
-A steam train crosses a frozen ravine. Beyond the ridge, a town full of elves is getting ready for Santa's departure. Northstar is a planned Three.js Christmas Eve flythrough with a six-minute guided tour and free exploration.
+[Play Northstar](https://ridermw.github.io/northstar/) · [Follow the train](https://ridermw.github.io/northstar/?view=train) · [Reduced detail](https://ridermw.github.io/northstar/?quality=low)
 
-**Status: preproduction.** The playable world starts with the [engine issue](https://github.com/ridermw/northstar/issues/5). This checkout includes agent assignments and reproducible planning checks.
+Take a 90-second guided flight over a snowy fjord and join Santa for the last parcel. Switch to the train camera for a six-minute ride around the valley. The demo uses two fixed camera paths. Free exploration and the sleigh departure are future work.
+
+Move the pointer or tap to show the controls. Drag the timeline to seek. Use **Space** to pause, **← / →** to skip five seconds, **1 / 2** to switch views, **M** for sound, **F** for fullscreen, **R** to restart and **H** to hide the controls. Sound starts muted. Reduced-motion users start paused.
+
+## Run locally
+
+Use Node.js 22.13 or later and a WebGL 2 browser. Install with `npm ci`, then `npm run dev`. For a fixed shot, append `?t=60&paused=1` to the local URL. `npm test`, `npm run typecheck` and `npm run build` run on pull requests and main. The [demo workflow](https://github.com/ridermw/northstar/actions/workflows/demo.yml) deploys only the contents of `dist/` from main to GitHub Pages.
 
 - [Project wiki](https://github.com/ridermw/northstar/wiki) · [Production plan and session restart prompt](https://github.com/ridermw/northstar/wiki/Production-Plan)
 - [World design](https://github.com/ridermw/northstar/wiki/World-Design) · [Concept gallery](https://github.com/ridermw/northstar/wiki/Concept-Gallery) · [Visual progress](https://github.com/ridermw/northstar/wiki/Visual-Progress)
@@ -19,4 +25,4 @@ node planning/railway.mjs
 node planning/crowd.mjs
 ```
 
-The numbers are estimates for blocking out scenes. Camera clearance, crowd motion and frame rate still need to be measured in the built world.
+These estimates describe the longer production plan. The demo uses a shorter railway without a station stop, plus a compact circular square with 3,000 spectators. Runtime tests live beside each scene module.

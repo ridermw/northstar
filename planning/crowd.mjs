@@ -1,7 +1,7 @@
 // Northstar preproduction: static standing space only. No sightline or flow model.
 const squareHalfWidth = 80, evacuationBorder = 8, elfRadius = 0.5;
 const treeRadius = 18, laneWidth = 8, laneX = [-24, 24], laneZ = 0;
-const stage = { x: 0, z: 32, width: 24, depth: 16 };
+const clearing = { x: 0, z: 32, width: 24, depth: 16 };
 const worldTarget = [5000, 10000], squareGoal = 3000;
 const limit = squareHalfWidth - evacuationBorder - elfRadius;
 
@@ -10,8 +10,8 @@ function available(x, z) {
   const clearance = laneWidth / 2 + elfRadius;
   if (Math.abs(z - laneZ) < clearance) return false;
   if (laneX.some(axis => Math.abs(x - axis) < clearance)) return false;
-  return Math.abs(x - stage.x) >= stage.width / 2 + elfRadius ||
-         Math.abs(z - stage.z) >= stage.depth / 2 + elfRadius;
+  return Math.abs(x - clearing.x) >= clearing.width / 2 + elfRadius ||
+         Math.abs(z - clearing.z) >= clearing.depth / 2 + elfRadius;
 }
 
 function countGrid(spacing, offsetX, offsetZ) {
@@ -52,7 +52,7 @@ if (!(0 < loose.maxSpots && loose.maxSpots < normal.maxSpots &&
 
 console.log(JSON.stringify({
   method: 'Best of 16 square grids shifted by quarter steps, metres',
-  squareHalfWidth, evacuationBorder, elfRadius, treeRadius, laneWidth, laneX, laneZ, stage,
+  squareHalfWidth, evacuationBorder, elfRadius, treeRadius, laneWidth, laneX, laneZ, clearing,
   loose, normal, dense, worldTarget, squareGoal,
   elsewhereAtSquareGoal: worldTarget.map(total => total - squareGoal),
 }));

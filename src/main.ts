@@ -1,0 +1,77 @@
+import { NoToneMapping, SRGBColorSpace, WebGLRenderer } from 'three'
+import { DPR_CAP } from './core/config'
+import { createContext, resize, run } from './core/engine'
+import type { Context } from './core/types'
+import { createWorld } from './world'
+
+declare global {
+  interface Window {
+    northstar?: Context
+  }
+}
+
+const errorMessage = document.querySelector<HTMLElement>('#load-error')!
+errorMessage.hidden = true
+
+function report(error: unknown) {
+  console.error(error)
+  errorMessage.textContent = `Northstar could not run. ${error instanceof Error ? error.message : String(error)}`
+  errorMessage.hidden = false
+}
+
+function start() {
+  const params = new URLSearchParams(location.search)
+  const cap = params.get('quality') === 'low' ? DPR_CAP.low : DPR_CAP.high
+  const renderer = new WebGLRenderer({ antialias: true })
+  renderer.outputColorSpace = SRGBColorSpace
+  renderer.toneMapping = NoToneMapping
+  renderer.setClearColor(0x101c33)
+  renderer.domElement.id = 'world'
+  document.body.prepend(renderer.domElement)
+
+  const ctx = createContext(renderer, params)
+  window.northstar = ctx
+  function fit() {
+    resize(ctx, innerWidth, innerHeight, Math.min(devicePixelRatio, cap))
+  }
+
+  let stop: (() => void) | undefined
+  function dispose() {
+    if (window.northstar !== ctx) return
+    window.removeEventListener('resize', fit)
+    delete window.northstar
+    try {
+      stop?.()
+    } catch (error) {
+      console.error(error)
+    } finally {
+      renderer.dispose()
+      renderer.forceContextLoss()
+      renderer.domElement.remove()
+    }
+  }
+
+  try {
+    fit()
+    window.addEventListener('resize', fit)
+    stop = run(ctx, createWorld(ctx), error => {
+      dispose()
+      report(error)
+    })
+  } catch (error) {
+    dispose()
+    throw error
+  }
+
+  return dispose
+}
+
+try {
+  const dispose = start()
+  if (import.meta.hot) {
+    import.meta.hot.accept()
+    import.meta.hot.dispose(dispose)
+  }
+} catch (error) {
+  report(error)
+}

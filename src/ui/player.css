@@ -1,0 +1,27 @@
+body { margin:0; overflow:hidden; background:#091122 }
+canvas { display:block }
+#ride { position:fixed; inset:0; color:#fff9e9; pointer-events:none; font:500 14px system-ui,sans-serif; transition:opacity .48s; text-shadow:0 2px 7px #030812; z-index:2 }
+#ride.idle:not(:has(:focus-visible)) { opacity:0 }
+#ride .signature { display:flex; align-items:center; gap:10px; position:absolute; left:3%; top:max(24px,env(safe-area-inset-top)); font:normal 22px Georgia,serif; text-transform:uppercase; letter-spacing:.21em; color:#ffeac3 }
+.ride-controls { position:absolute; inset:auto 0 0; padding:65px 3.3% max(22px,env(safe-area-inset-bottom)); background:linear-gradient(transparent,#040914c9) }
+.ride-row,.ride-modes { display:flex; align-items:center; gap:8px }
+.ride-row { position:relative; justify-content:flex-start }
+.ride-modes { position:absolute;left:50%;transform:translateX(-50%);gap:14px }
+#ride button { display:flex; align-items:center; justify-content:center; gap:9px; font:inherit; color:inherit; min-height:44px; min-width:44px; background:none; border:0; padding:0 10px; cursor:pointer; text-shadow:inherit; pointer-events:auto; position:relative }
+#ride button[hidden] {display:none}
+#ride button:hover,#ride button[aria-pressed=true] { color:#ffda94 }
+#ride button[aria-pressed=true]::after {content:'';position:absolute;bottom:0;height:2px;left:10px;right:10px;background:#ffda94}
+#ride svg { flex:none; filter:drop-shadow(0 1px 4px #020a18a6) }
+#ride button svg { width:21px;height:21px }
+#ride #ride-play { background:#ffe2aa;color:#1c2433;border-radius:50% }
+#ride #ride-play:hover {background:#fff1d4}
+#ride #ride-play svg { filter:none;width:18px;height:18px }
+.ride-time { font-size:13px;font-variant-numeric:tabular-nums;margin:0 auto 0 8px;white-space:nowrap }
+#ride input { display:block; margin:0 0 6px; appearance:none; width:100%;height:32px;cursor:pointer;pointer-events:auto; background:linear-gradient(to right,#ffe2aa var(--elapsed),#fff8e76b var(--elapsed)) center / 100% 3px no-repeat }
+#ride input::-webkit-slider-thumb { appearance:none; width:12px;height:12px;background:#ffe2aa;border-radius:50% }
+#ride input::-moz-range-thumb {width:12px;height:12px;border:0;background:#ffe2aa;border-radius:50%}
+#ride :focus-visible { outline:2px solid #fff;outline-offset:3px }
+#ride [role=status] {position:absolute;right:4%;bottom:100px}
+@media(max-width:740px){ .ride-modes {gap:3px;position:static;transform:none;margin:0 auto} .ride-modes span{display:none} .ride-row{gap:0} #ride .signature {font-size:16px;gap:6px} .ride-time {font-size:11px} }
+@media(max-width:380px){.ride-time{display:none}}
+@media(prefers-reduced-motion:reduce){#ride{transition:none}}

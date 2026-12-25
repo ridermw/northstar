@@ -4,7 +4,7 @@ Agent: `town` · Gate: first flight · Dependencies: engine types and terrain sa
 
 Owned: `src/town/`
 
-Read [the world brief](https://github.com/ridermw/northstar/wiki/World-Design). Start with a footprint map. Reserve the stage, tree, crowd lanes and train approach from the [production plan](https://github.com/ridermw/northstar/wiki/Production-Plan#shared-starting-assumptions) and planning/crowd.mjs. Supply station and square entrances to the director. Build one walkable street of distinct homes, the station facade and an 80 m evergreen with irregular boughs and ornaments.
+Read [the world brief](https://github.com/ridermw/northstar/wiki/World-Design). Keep the waterfront, roof heights and clock tower consistent with reveal 02-B. Reserve space for the tree, crowd lanes, Santa and train approach. Supply station and square entrances to the director. Build an 80 m traditional evergreen with irregular boughs to the snow. Only presents belong under the branches. Keep the tree free of structures, doorways and platforms.
 
 - [ ] Test footprints for overlaps and blocked routes. Share the exclusion data with cast and railway.
 - [ ] Show the star from the ridge, the station from the track and individual ornaments from below.

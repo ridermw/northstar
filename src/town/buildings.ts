@@ -1,0 +1,359 @@
+import * as T from 'three'
+import { Batch, Frame, TownKit, texture } from './batches.ts'
+import { marketLots, randomStream, townLots } from './layout.ts'
+import { Winter } from './winter.ts'
+
+const snow = 0xf1f6ff, oak = 0x4e3028, slate = 0x29364b, brass = 0xeeb65b
+const stucco = [0xd6ad85, 0xbd805d, 0x9d5141, 0xa7a199, 0xa98664, 0xceba9e]
+const shutters = [0x7a2427, 0x255345, 0x52413b, 0x274257]
+const glass = [0xffb460, 0xffcf81, 0xffe3ad, 0xf68742, 0xec9d5b, 0xb96536]
+
+// The sash bars, drapery and warm interior share a single textured quad.
+function sash() {
+  const pixels = new Uint8Array(64 * 96 * 4)
+  for (let y = 0; y < 96; y++) for (let x = 0; x < 64; x++) {
+    const edge = Math.min(x, 63 - x), v = y / 96
+    const frame = edge < 4 || y < 5 || y > 90
+    const muntin = Math.abs(x - 31.5) < 1.5 || Math.abs(y - 58) < 2 || Math.abs(y - 31) < 1.5
+    const curtain = edge < 8 + 29 * (v - 0.36) ** 2
+    const shade = frame ? 38 : muntin ? 66 : curtain ? 133 + 37 * Math.sin(x * 2) : 255 - 82 * v ** 3
+    pixels.set([shade, shade * (0.85 + v * 0.15), shade * (0.65 + v * 0.35), 255], (64 * y + x) * 4)
+  }
+  return texture(pixels, 64, 96)
+}
+
+function masonry(seed: number) {
+  const random = randomStream(seed)
+  const pixels = new Uint8Array(256 * 256 * 4)
+  for (let row = 0; row < 32; row++) for (let col = 0; col < 16; col++) {
+    const base = 195 + random() * 45
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 16; x++) {
+      const value = x && y ? base + random() * 15 : 161
+      const u = (col * 16 + x + (row % 2) * 8) % 256
+      pixels.set([value, value, value, 255], ((row * 8 + y) * 256 + u) * 4)
+    }
+  }
+  return texture(pixels, 256, 256)
+}
+
+function gableEnds() {
+  const g = new T.BufferGeometry()
+  g.setAttribute('position', new T.Float32BufferAttribute([
+    -0.5, 0, 0.5, 0.5, 0, 0.5, 0, 1, 0.5,
+    0.5, 0, -0.5, -0.5, 0, -0.5, 0, 1, -0.5,
+  ], 3))
+  g.computeVertexNormals()
+  return g
+}
+
+function roof(f: Frame, gables: Batch, width: number, depth: number, eave: number,
+              rise: number, color: number, overhang = 0.56) {
+  const angle = Math.atan2(rise, width / 2), half = width / 2 + overhang
+  const length = half / Math.cos(angle) + 0.23
+  f.put(gables, color, 0, eave, 0, width, rise, depth)
+  for (const side of [-1, 1]) {
+    const x = side * half / 2, y = eave + rise - half * Math.tan(angle) / 2
+    f.box(slate, x, y, 0, length, 0.32, depth + overhang * 2, -side * angle)
+    f.box(snow, x, y + 0.39, 0, length + 0.12, 0.33, depth + overhang * 2 + 0.09, -side * angle)
+  }
+}
+
+function windowPane(f: Frame, panes: Batch, x: number, y: number, w: number, h: number,
+                    random: () => number, prominent = false) {
+  const lit = prominent || random() > 0.23
+  const color = lit ? glass[Math.floor(random() * glass.length)] : 0x29384e
+  f.put(panes, color, x, y, 0.08, w, h, 1)
+  if (lit) f.light(x, y, 0.21, -w * 3.2)
+  if (prominent) {
+    f.box(0xcead7d, x, y - h / 2, 0.13, w + 0.24, 0.18, 0.4)
+    f.box(snow, x, y - h / 2 + 0.12, 0.16, w + 0.17, 0.1, 0.37)
+  }
+}
+
+function doorway(f: Frame, panes: Batch, paint: number) {
+  f.box(oak, 0, 1.45, 0.11, 1.93, 2.9, 0.28)
+  f.box(paint, 0, 1.41, 0.26, 1.56, 2.63, 0.09)
+  f.put(panes, 0xffca72, 0, 1.95, 0.32, 1.22, 1.15, 1)
+  f.put(f.kit.brass, brass, 0.53, 1.17, 0.39, 0.15, 0.15, 0.15)
+  f.box(0x92837a, 0, 0.11, 0.52, 2.15, 0.22, 1.03)
+  f.box(oak, 0, 2.95, 0.53, 2.35, 0.24, 1.12)
+  f.box(snow, 0, 3.12, 0.55, 2.41, 0.17, 1.15)
+  f.put(f.kit.glow, 0xffd580, -1.14, 2.28, 0.4, 0.29, 0.45, 0.29)
+  f.light(-1.14, 2.28, 0.49, 3.4)
+}
+
+function street(f: Frame, gables: Batch, panes: Batch, bricks: Batch, winter: Winter,
+                lot: ReturnType<typeof townLots>[number], random: () => number, trim: () => number) {
+  const { w, d, factory, x, z } = lot
+  const nearWater = z > 69 && Math.abs(x) < 55
+  const floors = nearWater ? 2 : factory ? 3 + Math.floor(random() * 2) : 2 + Math.floor(2.24 * random())
+  const level = 3.25 + random() * 0.44
+  const h = level * floors + 0.54
+  const rise = w * (factory ? 0.35 : 0.52 + random() * 0.33)
+  const paint = shutters[Math.floor(random() * shutters.length)]
+  const stone = factory || random() < 0.22
+  const wall = stone ? (random() < 0.6 ? 0xb7553c : 0x95503c) : stucco[Math.floor(random() * stucco.length)]
+  const wood = stone ? 0x73392f : oak
+  winter.foundation(f, w, d)
+  winter.spill(f, 0, d / 2 + 0.74, 7.2, 9.4)
+  f.put(stone ? bricks : f.kit.boxes, wall, 0, h / 2, 0, w, h, d)
+  f.box(0x685855, 0, 0.37, 0, w + 0.32, 0.74, d + 0.28)
+  for (let n = 1; n <= floors; n++) {
+    f.box(wood, 0, n * level + 0.22, 0, w + 0.25, 0.24, d + 0.25)
+  }
+  roof(f, gables, w, d, h, rise, wall)
+  const stepped = factory && trim() < 0.55
+  if (!stepped) f.box(0xe6efff, 0, h + rise + 0.51, 0, 0.46, 0.36, d + 1.26)
+  for (const side of [-1, 1]) {
+    const front = f.at(0, 0, side * d / 2, side === 1 ? 0 : Math.PI)
+    const flank = f.at(side * w / 2, 0, 0, side * Math.PI / 2)
+    const door = side === 1
+    if (door) doorway(front, panes, paint)
+    if (stepped) {
+      const width = w / 7
+      for (let i = -3; i <= 3; i++) {
+        const top = h + rise * (1 - Math.abs(i) / 3.5) + 1.18
+        front.put(bricks, wall, i * width, top - 0.94, 0.33, width, 1.88, 0.8)
+        front.box(snow, i * width, top + 0.1, 0.33, width + 0.13, 0.23, 0.98)
+      }
+    } else {
+      const pitch = Math.atan2(rise, w / 2)
+      const length = Math.hypot(w / 2, rise)
+      for (const sign of [-1, 1]) {
+        front.box(wood, sign * w / 4, h + rise / 2 - 0.17, 0.54, length + 0.28, 0.28, 0.22, -sign * pitch)
+      }
+      if (trim() < 0.45) {
+        front.box(wood, 0, h + rise + 0.09, 0.61, 0.19, 2.55, 0.24)
+        front.put(f.kit.needles, brass, 0, h + rise + 1.63, 0.61, 0.52, 0.7, 0.52)
+      }
+    }
+    flank.box(wood, 0, h - 0.29, 0.25, d + 0.93, 0.46, 0.58)
+    if (trim() < 0.55) {
+      flank.box(0xe2ecfa, 0, h - 0.53, 0.49, d + 1.03, 0.17, 0.34)
+      for (let j = -1; j <= 1; j++) {
+        flank.box(wood, j * d * 0.43, h - 0.78, 0.24, 0.24, 0.66, 0.51)
+      }
+    }
+    const count = factory ? 5 : 3
+    for (let n = 0; n < floors; n++) {
+      const y = level * n + 1.96
+      for (let j = 0; j < count; j++) {
+        const offset = j - (count - 1) / 2
+        if (n || offset || !door) {
+          windowPane(front, panes, offset * w / count, y, w / count * 0.54, 1.93, random, door && !n)
+        }
+      }
+      for (let j = -1; j <= 1; j++) windowPane(flank, panes, j * d * 0.31, y, 1.39, 1.93, random)
+    }
+    for (const sign of [-1, 1]) {
+      front.box(wood, (w / 2 - 0.08) * sign, h / 2, 0, 0.33, h, 0.38)
+      if (!stone) {
+        front.box(oak, sign * w / 6, h / 2, 0, 0.19, h, 0.25)
+        front.box(wood, sign * w / 5.5, h + rise * 0.25, 0, 0.19, rise * 0.6, 0.22)
+        front.box(wood, sign * w / 4.3, h + rise * 0.17, 0, 0.15, rise * 0.47, 0.2, -sign * 0.7)
+        for (const edge of [-1, 1]) {
+          front.box(paint, sign * w / 3 + edge * (w * 0.09 + 0.17), level + 1.96, 0.08, 0.33, 1.98, 0.14)
+        }
+      }
+    }
+    windowPane(front, panes, 0, h + rise * 0.34, 1.36, Math.min(2, rise * 0.45), random)
+    if (random() < 0.43) {
+      for (let j = -10; j <= 10; j++) {
+        const y = h + rise * (1 - Math.abs(j) * 0.1) - 0.35
+        front.light(w * j * 0.05, y, 0.72, 1.06 + random() * 0.67)
+      }
+    }
+    // Keep the original facade and chimney stream independent of extra trim.
+    const mainDormer = !factory && random() < 0.54
+    if (mainDormer || (!factory && trim() < 0.48)) {
+      const count = d > 11.5 && trim() < 0.49 ? 2 : 1
+      for (let j = 0; j < count; j++) {
+        const at = count === 1 ? (trim() - 0.5) * 0.32 : (j - 0.5) * 0.41
+        const dormer = f.at(0, h + rise * 0.22, side * d * at, Math.PI / 2 * side).at(0, 0, w * 0.3)
+        dormer.box(wood, 0, 0.98, 0, 2.16, 1.96, 2.5)
+        roof(dormer, gables, 2.16, 2.5, 1.96, 1.36, wall, 0.26)
+        windowPane(dormer.at(0, 0, 1.25), panes, 0, 1.25, 1.14, 1.28, j === 0 && mainDormer ? random : trim)
+      }
+    }
+  }
+  const chimney = f.at((random() > 0.5 ? -1 : 1) * w * 0.18, h + rise, d * (random() - 0.5) * 0.64)
+  const top = factory ? 4.4 + random() * 4.7 : 0.5 + random() * 1.46
+  const cw = factory ? 1.54 : 0.94
+  chimney.put(bricks, 0x994938, 0, (top - rise) / 2, 0, cw, rise + top, cw)
+  chimney.box(oak, 0, top, 0, cw + 0.22, 0.35, cw + 0.22)
+  chimney.box(snow, 0, top + 0.23, 0, cw + 0.28, 0.19, cw + 0.28)
+  chimney.box(0x201b20, 0, top + 0.34, 0, cw * 0.7, 0.06, cw * 0.7)
+  if (trim() < 0.5) chimney.box(0x623931, 0, top - 0.62, 0, cw + 0.16, 0.16, cw + 0.16)
+  winter.chimney(chimney, top + 0.34, factory)
+}
+
+function clockHall(kit: TownKit, gables: Batch, panes: Batch, bricks: Batch, winter: Winter, random: () => number) {
+  const hall = new Frame(kit, -90, 0, -14)
+  winter.foundation(hall, 28, 12)
+  hall.put(bricks, 0xd2b38c, 0, 7.6, 0, 28, 15.2, 12)
+  roof(hall.at(0, 0, 0, Math.PI / 2), gables, 12, 28, 15.2, 6.9, 0xb58864)
+  for (const sign of [-1, 1]) {
+    const face = hall.at(0, 0, sign * 6, sign === 1 ? 0 : Math.PI)
+    for (let bay = -2; bay <= 2; bay++) {
+      const dormer = face.at(bay * 5.45, 16.5, -2.07)
+      dormer.box(slate, 0, 1.32, 0, 2.76, 2.64, 3.42)
+      roof(dormer, gables, 2.76, 3.42, 2.64, 2.17, 0xb89973, 0.32)
+      dormer.put(panes, 0xffb969, 0, 1.56, 1.75, 1.51, 1.84, 1)
+      dormer.light(0, 1.56, 1.85, -5.3)
+    }
+    for (let bay = -4; bay <= 4; bay++) {
+      for (let floor = 0; floor < 3; floor++) {
+        const x = bay * 3.05, y = 2.65 + floor * 4.65
+        if (bay || floor) windowPane(face, panes, x, y, 1.67, 3.2, random, true)
+        else doorway(face, panes, 0x2a4846)
+      }
+      face.box(0xc4a987, bay * 3.05 + 1.48, 7.55, 0.15, 0.38, 15.1, 0.64)
+      face.light(bay * 3.05, 1.5, 0.51, -8)
+      if (bay % 2 === 0) winter.spill(face, bay * 3.05, 0.65, 8, 10)
+    }
+    for (let floor = 1; floor <= 3; floor++) face.box(0xac886a, 0, 4.7 * floor + 0.22, 0, 28.5, 0.38, 0.87)
+  }
+  const tower = new Frame(kit, -72, 0, -14)
+  winter.foundation(tower, 8, 8)
+  tower.put(bricks, 0xad9e8c, 0, 14.6, 0, 8, 29.2, 8)
+  for (const y of [1, 16, 21.75, 29]) {
+    tower.box(0x957c60, 0, y, 0, 8.68, 0.58, 8.68)
+    tower.box(snow, 0, y + 0.36, 0, 8.71, 0.18, 8.71)
+  }
+  const rim = kit.batch(new T.CircleGeometry(0.5, 40), new T.MeshBasicMaterial())
+  for (let i = 0; i < 4; i++) {
+    const facade = tower.at(0, 0, 0, i * Math.PI / 2).at(0, 0, 4)
+    const clock = facade.at(0, 25.38, 0)
+    clock.put(rim, 0xc78a40, 0, 0, 0.06, 6.02, 6.02, 1)
+    clock.put(rim, 0x311e1a, 0, 0, 0.09, 5.75, 5.75, 1)
+    clock.put(rim, 0xffb957, 0, 0, 0.13, 5.32, 5.32, 1)
+    clock.light(0, 0, 0.36, -13)
+    for (let j = 0; j < 12; j++) {
+      const a = j * Math.PI / 6
+      clock.box(0x422716, 2.22 * Math.sin(a), 2.22 * Math.cos(a), 0.2, 0.14, j % 3 ? 0.38 : 0.59, 0.09, -a)
+    }
+    clock.box(0x241619, 0.51, 0.35, 0.23, 0.19, 1.63, 0.13, -0.96)
+    clock.box(0x241619, -0.52, 0.75, 0.23, 0.15, 2.22, 0.13, 0.6)
+    clock.put(kit.brass, brass, 0, 0, 0.3, 0.39, 0.39, 0.29)
+    for (let j = -8; j <= 8; j++) facade.light(j * 0.5, 28.64 - 0.61 * Math.cos(j * 0.2), 0.53, 1.42)
+    for (const side of [-1, 1]) {
+      facade.box(0x978577, side * 3.64, 14.5, 0, 0.52, 29, 0.6)
+      facade.box(0xc8ad7f, side * 3.64, 27.88, 0.24, 0.82, 1, 0.5)
+      facade.put(kit.glow, 0xffca74, side * 3.64, 27.84, 0.54, 0.4, 0.6, 0.41)
+      facade.light(side * 3.64, 27.84, 0.74, 3.9)
+      facade.box(0x7b604e, side * 1.11, 20.86, 0, 1.45, 0.24, 0.54)
+      windowPane(facade, panes, side * 1.11, 19, 1.13, 3.2, random)
+    }
+    if (i !== 3) for (const y of [5, 11]) windowPane(facade, panes, 0, y, 1.55, 3.15, random)
+  }
+  tower.put(kit.needles, slate, 0, 31.5, 0, 12.2, 4.8, 12.2)
+  tower.box(0xdbe9fb, 0, 33.11, 0, 4.37, 0.28, 4.37)
+  tower.box(oak, 0, 34.4, 0, 3, 3, 3)
+  for (let j = 0; j < 4; j++) {
+    const face = tower.at(0, 34.4, 0, j * Math.PI / 2).at(0, 0, 1.5)
+    windowPane(face, panes, 0, 0, 1.4, 1.93, random, true)
+  }
+  tower.put(kit.needles, 0x324458, 0, 38, 0, 5.36, 4.62, 5.36)
+  tower.put(kit.brass, brass, 0, 40.23, 0, 0.62, 0.62, 0.62)
+  tower.light(0, 40.64, 0, 3.3)
+}
+
+function chapelSpire(kit: TownKit, gables: Batch, panes: Batch, bricks: Batch, winter: Winter, random: () => number) {
+  const nave = new Frame(kit, 95, 0, 16)
+  winter.foundation(nave, 11, 13)
+  winter.foundation(nave.at(0, 0, -8.25), 5.5, 5.5, false)
+  winter.spill(nave, 0, 7.34, 9.2, 13)
+  nave.put(bricks, 0xc9ac91, 0, 5.7, 0, 11, 11.4, 13)
+  roof(nave, gables, 11, 13, 11.4, 8.5, 0xa58b6a)
+  for (const side of [-1, 1]) {
+    const face = nave.at(side * 5.5, 0, 0, side * Math.PI / 2)
+    for (let i = -1; i <= 1; i++) windowPane(face, panes, 3.5 * i, 6.2, 1.62, 5.6, random, true)
+  }
+  const entrance = nave.at(0, 0, 6.5)
+  doorway(entrance, panes, 0x78322b)
+  for (let i = -1; i <= 1; i++) windowPane(entrance, panes, i * 2.15, 8, 1.53, 5.8 - Math.abs(i), random)
+  // Keep the stone foot north edge at z=5. The bell canopy overhangs the lane.
+  const tower = new Frame(kit, 95, 0, 7.75)
+  tower.put(bricks, 0xa99883, 0, 11.5, 0, 5.5, 23, 5.5)
+  for (let i = 0; i < 4; i++) {
+    const face = tower.at(0, 0, 0, i * Math.PI / 2).at(0, 0, 2.75)
+    for (const x of [-0.9, 0.9]) windowPane(face, panes, x, 20.3, 1.1, 3.25, random, true)
+  }
+  tower.box(slate, 0, 23, -1.36, 6.42, 0.62, 8.4)
+  const spire = new Frame(kit, 95, 0, 5)
+  spire.put(kit.needles, 0x253547, 0, 31.25, 0, 6.7, 16, 6.7)
+  spire.put(kit.brass, brass, 0, 39.4, 0, 0.51, 0.51, 0.51)
+  spire.box(brass, 0, 39.85, 0, 0.11, 2, 0.11)
+}
+
+// A repeat of the sloping canvas, with a rounded valance darkened under the lip.
+function canopy(kit: TownKit) {
+  const geometry = new T.BufferGeometry()
+  geometry.setAttribute('position', new T.Float32BufferAttribute([
+    -0.5, 0, 0, 0.5, 0, 0, -0.5, -0.44, 1, 0.5, -0.44, 1,
+    -0.5, -0.6, 1, -0.28, -0.72, 1, 0.28, -0.72, 1, 0.5, -0.6, 1,
+  ], 3))
+  geometry.setIndex([0, 2, 1, 1, 2, 3, 2, 4, 5, 2, 5, 6, 2, 6, 3, 3, 6, 7])
+  geometry.setAttribute('color', new T.Float32BufferAttribute(
+    [0.56, 0.56, 1, 1, 0.46, 0.36, 0.36, 0.46].flatMap(x => [x, x, x]), 3))
+  return kit.batch(geometry, new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }))
+}
+
+function marketHut(f: Frame, gables: Batch, panes: Batch, awning: Batch, winter: Winter,
+                   i: number, random: () => number) {
+  const colors = [0xdf3830, 0x228762, 0xcc4c21, 0x307290, 0xa82335]
+  const paint = colors[i % colors.length]
+  const frame = f.at(0, 0, -0.51)
+  const w = 4.35 + random() * 0.54, h = 3.24 + random() * 0.34
+  winter.foundation(frame, w, 2.74, false)
+  winter.spill(f, 0, 2, 9.4, 10.5)
+  frame.box(oak, 0, h / 2, -1.23, w, h, 0.23)
+  frame.box(paint, 0, 0.48, 0.92, w, 0.96, 0.8)
+  frame.box(0xcf9960, 0, 1.03, 0.97, w + 0.22, 0.17, 1.05)
+  frame.box(0x593122, 0, h - 0.14, 1.21, w, 0.32, 0.2)
+  roof(frame, gables, w, 2.63, h, 1.17 + random() * 0.72, paint, 0.29)
+  for (const side of [-1, 1]) {
+    frame.box(0x744128, side * (w / 2 - 0.12), h / 2, 0, 0.22, h, 2.62)
+    frame.put(panes, 0xffb459, side * w / 4, 2.08, -1.07, w * 0.46, 1.92, 1)
+    const post = side * (w / 2 - 0.25)
+    frame.box(oak, post, 1.56, 1.33, 0.2, 3.12, 0.2)
+    frame.put(f.kit.glow, 0xffce66, post, 2.1, 1.53, 0.39, 0.59, 0.39)
+    frame.light(post, 2.1, 1.7, 3.8)
+  }
+  const stripe = (w + 0.37) / 11
+  for (let j = -5; j <= 5; j++) {
+    f.put(awning, j % 2 ? paint : 0xffe4b3, j * stripe, h - 0.12, 0.55, stripe, 1, 1.5)
+    f.light(j * stripe, h - 0.87, 2.06, 1.53 + random())
+  }
+  const count = 4 + (i % 3)
+  for (let j = 0; j < count; j++) {
+    const parcel = frame.at((j - (count - 1) / 2) * (w - 0.87) / count, 1.12, 1.05, random() * 0.52 - 0.26)
+    const tall = 0.32 + random() * 0.49, wide = 0.37 + random() * 0.22
+    parcel.box(colors[(j + i + 2) % colors.length], 0, tall / 2, 0, wide, tall, 0.46)
+    parcel.box(0xffcf70, 0, tall / 2, 0, 0.098, tall + 0.02, 0.47)
+    parcel.box(0xffcf70, 0, tall * 0.7, 0, wide + 0.02, 0.083, 0.48)
+  }
+  frame.light(0, 1.52, 1.62, -8.2)
+  for (let j = -6; j <= 6; j++) {
+    frame.light(w * j / 12, h + (1 - Math.abs(j) / 6) * 1.07 - 0.06, 1.73, 1.47)
+  }
+}
+
+export function oldTown(kit: TownKit, seed: number) {
+  const random = randomStream(seed + 47)
+  const trim = randomStream(seed + 112)
+  const winter = new Winter(kit, seed)
+  const gables = kit.batch(gableEnds())
+  const panes = kit.batch(new T.PlaneGeometry(), new T.MeshBasicMaterial({ map: sash() }))
+  const bricks = kit.batch(new T.BoxGeometry(), new T.MeshLambertMaterial({ map: masonry(seed) }))
+  clockHall(kit, gables, panes, bricks, winter, random)
+  chapelSpire(kit, gables, panes, bricks, winter, random)
+  const houses = townLots(seed)
+  for (const lot of houses) {
+    street(new Frame(kit, lot.x, 0, lot.z, lot.yaw), gables, panes, bricks, winter, lot, random, trim)
+  }
+  const awning = canopy(kit)
+  for (const [i, stall] of marketLots(houses).entries()) {
+    marketHut(new Frame(kit, stall.x, 0, stall.z, stall.yaw), gables, panes, awning, winter, i, trim)
+  }
+}

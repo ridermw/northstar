@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import * as T from 'three';
+import { spectators } from './placement.ts';
+import { createCast } from './index.ts';
+
+const seed = 1225;
+
+test('seeded crowd preserves footprints, clear paths and sleigh access', () => {
+  const people = spectators(seed);
+  assert.equal(people.length, 3000);
+  assert.deepEqual(spectators(seed), people);
+  assert.notDeepEqual(spectators(seed + 1)[0], people[0]);
+  assert.equal(new Set(people.map(p => p.phase)).size, people.length);
+  let min2 = Infinity;
+  for (const [i, p] of people.entries()) {
+    assert.equal(p.id, i);
+    const radius = Math.hypot(p.x, p.z);
+    assert.ok(radius >= 20.5 && radius <= 49.5);
+    assert.ok(Math.abs(p.x) >= 3.5 && Math.abs(p.z) >= 3.5);
+    assert.ok(p.x < -4.5 || p.x > 17.5 || p.z < 24 || p.z > 32.5);
+    for (let j = 0; j < i; j++) {
+      min2 = Math.min(min2, (p.x - people[j].x) ** 2 + (p.z - people[j].z) ** 2);
+    }
+  }
+  assert.ok(min2 >= 1, `minimum spacing ${Math.sqrt(min2)} m`);
+});
+
+test('irregular gatherings leave pockets of open snow inside the audience', () => {
+  const people = spectators(seed);
+  let sparse = 0, crowded = 0;
+  // Sample 4 m patches entirely outside the reserved paths and sleigh court.
+  for (let x = -48; x <= 48; x += 4) for (let z = -48; z <= 48; z += 4) {
+    const radius = Math.hypot(x, z);
+    if (radius < 23.5 || radius > 46.5 || Math.abs(x) < 5.5 || Math.abs(z) < 5.5) continue;
+    if (x > -7 && x < 20 && z > 21 && z < 35) continue;
+    const count = people.filter(p => Math.abs(p.x - x) < 2 && Math.abs(p.z - z) < 2).length;
+    if (count <= 3) sparse++;
+    if (count >= 12) crowded++;
+  }
+  assert.ok(sparse >= 15 && crowded >= 40, `sparse ${sparse}, crowded ${crowded}`);
+});
+
+function setup() {
+  const scene = new T.Scene();
+  const camera = new T.PerspectiveCamera(40, 16 / 9, .12, 3200);
+  const cast = createCast({ scene, camera, seed, clock: { time: 0 } });
+  return { scene, camera, ...cast };
+}
+
+test('one identity, pose and outfit survive both LOD transitions and seeking', () => {
+  const { camera, scene, update, dispose } = setup();
+  const p = spectators(seed)[0];
+  const matrix = new T.Matrix4();
+  function pose(distance, level, t) {
+    camera.position.set(p.x, 1, p.z + distance);
+    camera.lookAt(p.x, 1, p.z);
+    update(t, 0);
+    const batch = scene.getObjectByName(`Spectators ${p.style} LOD ${level}`);
+    assert.ok(batch.count > 0);
+    batch.getMatrixAt(0, matrix);
+    assert.ok(Math.abs(matrix.elements[12] - p.x) < .00001);
+    assert.ok(Math.abs(matrix.elements[14] - p.z) < .00001);
+    return [...matrix.toArray(), ...batch.instanceColor.array.slice(0, 3)];
+  }
+  const near = pose(4, 0, 60);
+  assert.deepEqual(pose(16, 1, 60), near);
+  assert.deepEqual(pose(40, 2, 60), near);
+  assert.notDeepEqual(pose(4, 0, 61), near);
+  assert.deepEqual(pose(4, 0, 60), near);
+  dispose();
+  assert.equal(scene.children.length, 0);
+});
+
+test('courier delivers the parcel without a jump at the glove and repeats the pose next lap', () => {
+  const { scene, camera, update, dispose } = setup();
+  camera.position.set(.4, 1.65, 32.6);
+  camera.lookAt(-.7, 1, 28);
+  const position = name => scene.getObjectByName(name).getWorldPosition(new T.Vector3());
+  function parcel(t) {
+    update(t, 0);
+    return position('Last parcel');
+  }
+  assert.deepEqual(position('Santa').toArray(), [0, 0, 28]);
+  assert.ok(parcel(53).x < -2.8);
+  for (const t of [54, 56.5, 58]) {
+    const box = parcel(t);
+    const courier = position('Courier');
+    assert.ok(Math.abs(box.x - courier.x - .335) < 1e-6);
+    assert.ok(Math.abs(box.y - courier.y - .927) < 1e-6);
+  }
+  assert.ok(parcel(58.999).distanceTo(parcel(59.001)) < 1e-5);
+  for (const t of [59, 60, 61, 65]) {
+    const box = parcel(t);
+    const glove = position('Parcel glove');
+    assert.equal(box.x, glove.x);
+    assert.equal(box.z, glove.z);
+    assert.ok(Math.abs(box.y - glove.y - .177) < 1e-6);
+  }
+  assert.deepEqual(parcel(150), parcel(60));
+  assert.ok(parcel(67).distanceTo(position('Courier')) > 2);
+  dispose();
+});
+
+test('the courier keeps a boot on the snow; the eight-deer team remains grounded', () => {
+  const { scene, update, dispose } = setup();
+  const bounds = new T.Box3();
+  const courier = scene.getObjectByName('Courier');
+  const team = scene.getObjectByName('Bentwood sleigh and traces');
+  const heads = team.parent.children.filter(child => child.name.startsWith('Reindeer '));
+  assert.equal(heads.length, 8);
+  for (let frame = 0; frame <= 140; frame++) {
+    update(53 + frame / 10, 0);
+    scene.updateMatrixWorld();
+    assert.ok(Math.abs(bounds.setFromObject(courier, true).min.y) < .01);
+  }
+  bounds.setFromObject(team, true);
+  assert.ok(Math.abs(bounds.min.y) < .02);
+  assert.ok(bounds.min.x > 1 && bounds.max.x < 15);
+  dispose();
+});
+
+test('both of Santa’s boot soles have flat contact across the toe and heel', () => {
+  const { scene, dispose } = setup();
+  const vertices = scene.getObjectByName('Santa').geometry.getAttribute('position');
+  for (const side of [-1, 1]) {
+    const sole = new T.Box3();
+    for (let i = 0; i < vertices.count; i++) {
+      if (vertices.getX(i) * side > 0 && Math.abs(vertices.getY(i)) < .003) {
+        sole.expandByPoint(new T.Vector3().fromBufferAttribute(vertices, i));
+      }
+    }
+    assert.ok(sole.max.z - sole.min.z > .45);
+    assert.ok(sole.max.x - sole.min.x > .3);
+  }
+  dispose();
+});
