@@ -6,7 +6,7 @@ import { createTown } from './index.ts'
 import { TownKit } from './batches.ts'
 import { greatFir, spread } from './fir.ts'
 import { inletDistance } from '../coast.ts'
-import { annexLots, chapel, clearOfInlet, clearOfRoutes, hall, marketLots, overlaps, plazaRadius, townLots, treeRadius } from './layout.ts'
+import { annexLots, chapel, clearOfInlet, clearOfRoutes, hall, marketLots, overlaps, plazaRadius, streetLamps, townLots, treeRadius } from './layout.ts'
 
 test('lots have room for overhangs and keep the plaza and approach lanes open', () => {
   assert.deepEqual(townLots(1225), townLots(1225))
@@ -242,4 +242,40 @@ test('the north-east cove stays open while the streets around it remain', () => 
     }
     assert.ok(houses.some(h => h.z < -60 && h.x > 30 && h.x < 76))
   }
+})
+
+test('street lamps stand on open snow, spaced along the lanes', () => {
+  for (const seed of [0, 1, 1225, 65535]) {
+    const houses = townLots(seed), lamps = streetLamps(houses, seed)
+    const buildings = [hall, chapel, ...houses, ...marketLots(houses), ...annexLots(houses, seed)]
+    assert.ok(lamps.length >= 50, `${lamps.length} lamps`)
+    for (const [i, { x, z }] of lamps.entries()) {
+      const post = { x, z, halfX: 0.3, halfZ: 0.3 }
+      assert.ok(Math.hypot(x, z) > plazaRadius && Math.min(Math.abs(x), Math.abs(z)) > 5)
+      assert.ok(clearOfInlet(post) && z < 108)
+      assert.ok(!buildings.some(lot => overlaps(lot, post)))
+      assert.ok(!lamps.slice(i + 1).some(other => Math.hypot(other.x - x, other.z - z) < 10))
+    }
+  }
+})
+
+test('a fifth to a third of the town windows are unlit, without emptying the square', () => {
+  const scene = new Scene()
+  const town = createTown({ scene, seed: 1225, renderer: { domElement: { height: 1080 } } })
+  const panes = scene.children[0].children.find(o => o.isInstancedMesh && o.geometry.type === 'PlaneGeometry'
+    && o.material.map && !o.material.transparent && !o.material.alphaTest)
+  const matrix = new Matrix4(), at = new Vector3(), color = panes.instanceColor.array
+  const square = [], back = [], all = []
+  for (let i = 0; i < panes.count; i++) {
+    panes.getMatrixAt(i, matrix)
+    at.setFromMatrixPosition(matrix)
+    const unlit = Number(color[i * 3] < color[i * 3 + 2])
+    all.push(unlit)
+    if (Math.hypot(at.x, at.z) < 75) square.push(unlit)
+    else if (Math.abs(at.x) > 75) back.push(unlit)
+  }
+  const share = list => list.reduce((sum, n) => sum + n, 0) / list.length
+  assert.ok(share(all) > 0.2 && share(all) < 0.34, `${share(all)} unlit`)
+  assert.ok(share(square) < share(back) - 0.1, `${share(square)} square, ${share(back)} back`)
+  town.dispose()
 })

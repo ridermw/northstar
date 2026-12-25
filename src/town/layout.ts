@@ -37,18 +37,18 @@ export function townLots(seed: number) {
   const occupied: Footprint[] = [hall, chapel]
   for (const row of [-109, -90, -71, -52, -34, -15, 15, 34, 53, 73, 96]) {
     for (const side of [-1, 1]) {
-      for (const col of [14.5, 36, 53, 70, 87, 104, 121, 138, 155, 173]) {
+      for (const col of [14.5, 35, 49.5, 63.5, 77.5, 91.5, 105.5, 119.5, 133.5, 147.5, 161.5, 175]) {
         const x = side * (col + (random() - 0.5) * (col < 40 ? 0.6 : 3.4))
         // The harbour streets bend with the old shoreline. Neighbours move
         // together, so party walls still meet while the rows lose their ruler.
         const bend = row > 50 ? 2.6 * Math.sin(x / 21 + 0.6) - 1.1 + 1.2 * Math.sin(x / 9.5 + row) : 0
         const z = row + bend + (random() - 0.5) * (row === -109 ? 1 : 3.5)
         const factory = col > 115 && row < 55 && random() < 0.53
-        const turned = col > 40 && (random() < 0.25 || (col === 70 && Math.abs(row) < 40))
+        const turned = col > 40 && (random() < 0.25 || (col === 63.5 && Math.abs(row) < 40))
         const yaw = (turned ? -side * Math.PI / 2 : z > 0 && random() < 0.55 ? Math.PI : 0)
           + (random() - 0.5) * 0.14 - (row > 50 ? 0.11 * Math.cos(x / 21 + 0.6) : 0)
-        const w = col < 20 ? 7.1 : (factory ? 10 : 8.2) + random() * 2.7
-        const d = 10.7 + random() * 2.9
+        const w = col < 20 ? 6.5 : (factory ? 8.6 : 6.3) + random() * 2.3
+        const d = 8.7 + random() * 2.6
         const c = Math.abs(Math.cos(yaw)), s = Math.abs(Math.sin(yaw))
         const halfX = (w / 2 + 1) * c + (d / 2 + 1.4) * s
         const halfZ = (w / 2 + 1) * s + (d / 2 + 1.4) * c
@@ -68,7 +68,34 @@ export function townLots(seed: number) {
       }
     }
   }
-  return lots.filter(clearOfInlet)
+  // Leave a shallow forecourt north of the square for the market stalls.
+  return lots.filter(lot => clearOfInlet(lot) &&
+    (lot.z > 0 || Math.hypot(Math.abs(lot.x) - lot.halfX, Math.abs(lot.z) - lot.halfZ) >= 56))
+}
+
+// Street lamps stand at the edge of the two long lanes and in the gaps between
+// rows. Uneven spacing leaves stretches of blue snow between their pools.
+export function streetLamps(houses: House[], seed: number) {
+  const random = randomStream(seed + 419)
+  const occupied: Footprint[] = [hall, chapel, ...houses, ...marketLots(houses), ...annexLots(houses, seed)]
+  const lamps: { x: number; z: number; bright: number }[] = []
+  function place(x: number, z: number, bright: number) {
+    const post = { x, z, halfX: 0.6, halfZ: 0.6 }
+    if (!clearOfRoutes(post) && Math.abs(Math.abs(x) - 24) > 3.9) return
+    if (Math.hypot(x, z) < plazaRadius + 3 || Math.min(Math.abs(x), Math.abs(z)) < 6) return
+    if (!clearOfInlet(post) || occupied.some(lot => overlaps(lot, post))) return
+    if (lamps.some(lamp => Math.hypot(lamp.x - x, lamp.z - z) < 10)) return
+    lamps.push({ x, z, bright })
+  }
+  for (const side of [-1, 1]) for (let z = -112; z < 106; z += 11 + random() * 9) {
+    place(side * (24 + (random() < 0.5 ? -3.3 : 3.3)), z, 0.8 + random() * 0.2)
+  }
+  for (const z of [-99, -80, -61, -43, -25, 25, 44, 63, 84]) {
+    for (let x = -176 + random() * 12; x < 178; x += 13 + random() * 21) {
+      place(x, z + (random() - 0.5) * 4, 0.45 + random() * 0.45)
+    }
+  }
+  return lamps
 }
 
 // The north arc faces the arriving camera. Try successively deeper setbacks
@@ -81,7 +108,7 @@ export function marketLots(houses: Footprint[]) {
     const c = Math.cos(yaw), s = Math.sin(yaw)
     const halfX = 3 * Math.abs(c) + 2.23 * Math.abs(s)
     const halfZ = 3 * Math.abs(s) + 2.23 * Math.abs(c)
-    for (const r of [58.4, 59.2, 60.5, 62, 63.5]) {
+    for (const r of [58.4, 59.2, 60.5, 62, 63.5, 65, 66.5]) {
       const stall = { x: -s * r, z: -c * r, halfX, halfZ, yaw }
       if (!clearOfRoutes(stall) || occupied.some(b => overlaps(b, stall))) continue
       stalls.push(stall)

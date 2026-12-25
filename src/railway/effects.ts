@@ -25,12 +25,12 @@ function headlight(root: THREE.Group, engine: THREE.Group) {
     const rays = Math.cos(6 * Math.atan2(y, x)) ** 16
     return [1, Math.max(0, 1 - radius) ** 3 * (0.62 + 0.17 * rays)]
   })
-  for (const { x, y, z, r } of lamps) {
+  const halos = lamps.map(({ x, y, z, r }) => {
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map, color: 0xffac49, blending: THREE.AdditiveBlending, depthWrite: false }))
     halo.position.set(x + 0.12 + r * 0.34, y, z)
-    halo.scale.setScalar(r * (z === 0 ? 17 : 10))
     engine.add(halo)
-  }
+    return halo
+  })
   // Follow the rails around bends instead of projecting glints onto the snow.
   const span = 28, segments = 24, width = 3
   const spillMap = texture(256, (u, v) => {
@@ -49,7 +49,13 @@ function headlight(root: THREE.Group, engine: THREE.Group) {
   spill.frustumCulled = false
   root.add(spill)
   const strip = spill.geometry.getAttribute('position')
-  return (time: number) => {
+  return (time: number, dim: number) => {
+    // Dip the main lamp through the platform. Leave both marker lights lit.
+    halos.forEach((halo, i) => {
+      halo.scale.setScalar(lamps[i].r * (i === 0 ? 17 - 7 * dim : 10))
+      halo.material.opacity = i === 0 ? 1 - 0.47 * dim : 1
+    })
+    spill.material.opacity = 1 - 0.38 * dim
     const start = locomotiveDistance(time) + lamps[0].x
     for (let i = 0; i <= segments; i++) {
       const { position: p, forward: f } = sampleTrack(start + i * span / segments)
@@ -106,7 +112,7 @@ function scattering(root: THREE.Group, camera: THREE.Camera, seed: number) {
   const ember = new THREE.Color(0xff5b1c)
   const center = new THREE.Vector3(), glow = new THREE.Color(0xffaa45), ice = new THREE.Color(0xffe4bb)
   const lamp = lamps[0]
-  return (time: number) => {
+  return (time: number, dim: number) => {
     const { position: p, forward: f } = trainPose(time)
     const phase = time / PERIOD
     const fire = 0.22 + 0.027 * Math.sin(phase * 2 * Math.PI * 471) + 0.012 * Math.cos(phase * 2 * Math.PI * 819)
@@ -123,9 +129,9 @@ function scattering(root: THREE.Group, camera: THREE.Camera, seed: number) {
     // Integrate soft cross sections at intervals proportional to beam width.
     for (let i = 0; i < slices; i++) {
       const x = 3.4 * (Math.exp(1.9 * i / slices) - 1)
-      const radius = 0.78 + 0.34 * x
+      const radius = 0.78 + (0.34 - 0.15 * dim) * x
       place(x, 0, 0)
-      batch.set(i, center, radius, radius, 0, glow, 0.067 / (1 + (x / 5.7) ** 2))
+      batch.set(i, center, radius, radius, 0, glow, 0.067 * (1 - 0.65 * dim) / (1 + (x / 5.7) ** 2))
     }
     // 159 traversals of a 14 m cell per lap almost cancel the train's
     // 2,224 m travel. Fade the flakes at the cell edges before recycling.
@@ -149,10 +155,22 @@ export function buildEffects(root: THREE.Group, engine: THREE.Group, camera: THR
   const frequency = 10, count = 132
   const steam = billboards(root, camera, count * 2 + 1, vaporAtlas(seed), false)
   const tone = new THREE.Color(), silver = new THREE.Color(0xc1c7ce), cold = new THREE.Color(0x8999b1)
+  const sight = new THREE.Vector3(), offset = new THREE.Vector3()
+  function opacityScale(point: THREE.Vector3, age: number) {
+    // A near billow spans many pixels. Thin the overlapping layers in view
+    // space without moving them or weakening the narrow jet at the mouth.
+    const depth = Math.abs(offset.subVectors(point, camera.position).dot(sight))
+    const near = 1 - THREE.MathUtils.smoothstep(depth, 15, 62)
+    const expansion = THREE.MathUtils.smoothstep(age, 0.08, 0.72)
+    return THREE.MathUtils.smoothstep(depth, 0.6, 7) * (1 - near * (0.26 + 0.6 * expansion))
+  }
   return (seconds: number) => {
     const time = seconds % PERIOD
-    spill(time)
-    beam(time)
+    const { position: mouth, forward } = trainPose(time)
+    const dim = Math.exp(-((mouth.x / 53) ** 4 + ((mouth.z + 260) / 35) ** 2))
+    spill(time, dim)
+    beam(time, dim)
+    sight.set(0, 0, -1).applyQuaternion(camera.quaternion)
     // Reconstruct each puff at its original chimney pose, so even a seek onto
     // a bend has the right exhaust history and does not need a warm-up step.
     const tick = time * frequency, newest = Math.floor(tick)
@@ -196,19 +214,18 @@ export function buildEffects(root: THREE.Group, engine: THREE.Group, camera: THR
       const alpha = draft * dilution * gaps * (0.63 + 0.37 * pulse) * (1 - life ** 2) ** 2 * Math.min(1, age * 10)
       tone.copy(cold).lerp(silver, 0.42 + 0.35 * Math.exp(-age * 1.8))
       const a = 0.42 * Math.sin(swirl) + 0.22 * Math.sin(billow)
-      steam.set(i * 2, p, radius * 1.09, radius, a, tone, alpha, born)
+      steam.set(i * 2, p, radius * 1.09, radius, a, tone, alpha * opacityScale(p, age), born)
       const rollRadius = radius * Math.min(0.7, age * 0.65)
       const lift = Math.cos(swirl)
       p.y += rollRadius * lift
       p.z += rollRadius * Math.sin(swirl)
       tone.multiplyScalar(0.96 + 0.44 * lift)
-      steam.set(i * 2 + 1, p, radius * 0.67, radius * 0.58, -a, tone, alpha * 0.54, born + 2)
+      steam.set(i * 2 + 1, p, radius * 0.67, radius * 0.58, -a, tone, alpha * 0.54 * opacityScale(p, age), born + 2)
     }
-    const { position: mouth, forward } = trainPose(time)
     mouth.addScaledVector(forward, STACK_X)
     mouth.y += STACK_Y + 0.3
     tone.copy(cold).lerp(silver, 0.77)
-    steam.set(count * 2, mouth, 0.66, 0.61, 0, tone, 0.63, 0)
+    steam.set(count * 2, mouth, 0.66, 0.61, 0, tone, 0.63 * opacityScale(mouth, 0), 0)
     steam.flush()
   }
 }

@@ -252,10 +252,11 @@ function compassStar(kit: TownKit) {
   for (const z of [-0.4, 0.4]) kit.light(0, 79.7, z, 15.5)
 }
 
-// A broad natural cone, slightly full in the middle and narrow at the leader.
+// Nearly straight sides and a flared skirt. Keeping the upper half slender makes
+// the base read broad without leaving the 18 m reserve.
 export function spread(y: number) {
   const t = Math.min(1, y / 79)
-  return 0.4 + 16.5 * (1 - t) ** 0.9 + 0.75 * Math.sin(Math.PI * t)
+  return 0.35 + 14.9 * (1 - t) ** 1.02 + 1.95 * Math.max(0, 1 - y / 17) ** 1.6
 }
 
 type Spray = { y: number; z: number; w: number; h: number; d: number; pitch: number }
@@ -272,7 +273,7 @@ function onSpray(s: Spray, u: number, t: number, lift: number) {
 // and sag; it dips behind the tips and loses short runs in the needles.
 function swags(kit: TownKit, seed: number) {
   const random = randomStream(seed + 780)
-  const strings = 38
+  const strings = 34
   for (let n = 0; n < strings; n++) {
     const base = 3.4 + 71 * ((n + random() * 0.9) / strings) ** 1.12
     const start = n * 2.4 + random() * 0.9
@@ -292,6 +293,30 @@ function swags(kit: TownKit, seed: number) {
       const r = Math.min(treeRadius - 0.3, spread(y) + 0.45 + 0.42 * weave * Math.min(1, spread(y) / 5))
       kit.light(Math.sin(a) * r, y + 0.12 * weave, Math.cos(a) * r,
         random() < 0.13 ? 2.65 + random() * 0.3 : 1.95 + random() * 0.55)
+    }
+  }
+}
+
+// A few broad sweeps cross the whole face of the tree. Double strands swell and
+// thin along each one, so gold gathers in places and dissolves into needles.
+function sweeps(kit: TownKit, seed: number) {
+  const random = randomStream(seed + 1291)
+  for (let n = 0; n < 13; n++) {
+    const base = 5 + 62 * ((n + random() * 0.8) / 13) ** 1.1
+    const start = n * 2.4 + 0.6 + random(), hand = random() < 0.68 ? 1 : -1
+    const arc = Math.min(3.6, (20 + random() * 16) / spread(base))
+    const climb = (3.5 + random() * 5) * Math.min(1, spread(base) / 7)
+    const phase = random() * 6, length = arc * spread(base)
+    for (let along = 0; along < length;) {
+      const u = along / length, body = Math.sin(Math.PI * u) ** 0.5
+      const a = start + hand * u * arc
+      const swell = body * (0.55 + 0.45 * Math.sin(along * 0.52 + phase))
+      const y = base + climb * (u * u - 0.3) - 0.5 * Math.abs(Math.sin(along * 0.45 + phase))
+      along += 0.55 + random() * 0.5 + 0.5 * (1 - swell)
+      if (y < 1 || y > 76 || swell < 0.1) continue
+      const lift = (random() - 0.5) * 1.5 * swell
+      const r = Math.min(treeRadius - 0.3, spread(y + lift) - 0.35 + 0.4 * Math.sin(along * 1.1 + phase))
+      kit.light(Math.sin(a) * r, y + lift, Math.cos(a) * r, 2.05 + swell * (0.35 + random() * 0.55))
     }
   }
 }
@@ -375,7 +400,7 @@ export function greatFir(kit: TownKit, seed: number) {
       const angle = phase + Math.PI * 2 * (b + 0.5 * (random() - 0.5)) / count
       const f = new Frame(kit, 0, 0, 0, angle)
       const lobe = Math.sin(3 * angle + y * 0.23) + 0.6 * Math.sin(7 * angle - y * 0.41)
-      const tip = Math.min(treeRadius - 0.8, radius + (0.55 * lobe + random() * 2.5 - 1.3) * Math.min(1, radius / 6))
+      const tip = Math.min(treeRadius - 0.45, radius + (0.55 * lobe + random() * 2.5 - 1.1) * Math.min(1, radius / 6))
       const length = Math.min(tip * 0.97, 5.4 + random() * 2.3)
       const width = Math.min(4.7, length * (0.58 + random() * 0.16))
       const pitch = 0.62 - 0.3 * t + (random() - 0.5) * 0.24 - (level === 0 ? 0.24 : 0)
@@ -416,6 +441,7 @@ export function greatFir(kit: TownKit, seed: number) {
     level++
   }
   swags(kit, seed)
+  sweeps(kit, seed)
   compassStar(kit)
   return gifts(kit, seed, kit.banks)
 }

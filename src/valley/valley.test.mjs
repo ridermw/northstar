@@ -9,6 +9,8 @@ import { BRIDGE_HALF, routeLength, trainPose } from '../railway/route.ts'
 import { bridgeDistance, channel, riverbank, westHill } from './land.ts'
 import { docks, elevation, landing, waterside } from './harbor.ts'
 import { grove, huts, townPines } from './index.ts'
+import { path, stepsToPier, shelteredTrees } from './walk.ts'
+import { streetLamps, townLots } from '../town/layout.ts'
 
 const seed = 1225
 
@@ -81,9 +83,11 @@ test('village spruce placement is stable and keeps the square and railway clear'
     assert.ok(bridgeDistance(p.x,p.z)>=6 && p.y+p.h<30)
     assert.ok(!huts.some(([x,z,size])=>Math.hypot(x-p.x,z-p.z)<7*size))
   }
+  const lights=streetLamps(townLots(seed),seed)
   for(const p of town) {
     assert.ok(Math.hypot(p.x,p.z)>56)
     assert.ok(inletDistance(p.x,p.z)<-p.h*.13-1)
+    assert.ok(!lights.some(l=>Math.hypot(p.x-l.x,p.z-l.z)<p.h*.13+.84))
   }
   const scene=new Scene(), bankTrees=[]
   const bank=createEmbankment({scene,seed},bankTrees)
@@ -93,6 +97,26 @@ test('village spruce placement is stable and keeps the square and railway clear'
   for (const tree of windward) assert.ok(tree.y+tree.h<33)
   bank.dispose()
   assert.equal(scene.children.length,0)
+})
+
+test('the bell path reaches the pier above the rocks and clears the houses and trees', () => {
+  const trees=grove(seed)
+  assert.ok(shelteredTrees(seed,huts).length>35)
+  assert.deepEqual(stepsToPier[0],path[7])
+  for (const steps of [path,stepsToPier]) for(let i=1;i<steps.length;i++) {
+    const [x,z,y]=steps[i-1], [u,v,h]=steps[i]
+    assert.ok(Math.abs(h-y)/Math.hypot(x-u,z-v)<.75)
+    for(let j=0;j<=50;j++) {
+      const t=j/50,dx=x+(u-x)*t,dz=z+(v-z)*t
+      const length=Math.hypot(x-u,z-v)
+      for(const s of [-1.12,-.56,0,.56,1.12]) {
+        assert.ok(riverbank(dx+s*(z-v)/length,dz+s*(u-x)/length)<y+t*(h-y))
+      }
+      assert.ok(!huts.some(([a,b,s])=>Math.hypot(dx-a,dz-b)<s*6+1.16))
+      assert.ok(!trees.some(p=>Math.hypot(dx-p.x,dz-p.z)<1.4))
+    }
+  }
+  for (let z=233;z<=245;z++) for(const x of [106,109,112]) assert.ok(riverbank(x,z)<-8)
 })
 
 test('neither camera flies through a framing fir anywhere on its circuit', () => {

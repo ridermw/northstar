@@ -1,12 +1,13 @@
 import * as T from 'three'
 import type { Context, Part } from '../core/types'
 import { Batch } from '../railway/batch.ts'
-import { annexLots, chapel, hall, marketLots, randomStream, townLots } from '../town/layout.ts'
+import { annexLots, chapel, hall, marketLots, randomStream, streetLamps, townLots } from '../town/layout.ts'
 import { heightAt } from '../environment/index.ts'
 import { bridgeDistance, channel, riverbank, shoreMesh, westHill } from './land.ts'
 import { makePines, type Pine } from './pines.ts'
 import { elevation, harbor, waterside } from './harbor.ts'
 import { inletDistance } from '../coast.ts'
+import { path, shelteredTrees, winterWalk } from './walk.ts'
 
 const snow = 0xe0ebfa, slate=0x253044, timber=0x482324
 export const huts = [
@@ -80,12 +81,15 @@ export function grove(seed:number) {
       28-headland*(21-2*Math.cos(.32*x+.17*z))-y)
     if (h>4) trees.push({x,y,z,h})
   }
-  return trees
+  const point=shelteredTrees(seed,huts)
+  return [...trees.filter(p=>!path.some(([x,z])=>Math.hypot(x-p.x,z-p.z)<4) &&
+    !point.some(t=>Math.hypot(p.x-t.x,p.z-t.z)<3.2)),...point]
 }
 
 export function townPines(seed:number) {
   const houses=townLots(seed)
-  const occupied=[...houses,...annexLots(houses,seed),...marketLots(houses),hall,chapel]
+  const lamps=streetLamps(houses,seed).map(p=>({...p,halfX:.85,halfZ:.85}))
+  const occupied=[...houses,...annexLots(houses,seed),...marketLots(houses),...lamps,hall,chapel]
   const rng=randomStream(seed+9), trees:Pine[]=[]
   for(let i=0;i<1700;i++) {
     const x=(rng()-.5)*376,z=rng()*230-122,h=5+10*rng()
@@ -123,7 +127,7 @@ export function createValley({scene,seed}: Context, low:boolean, bankTrees:Pine[
   for (const [x,z,scale,angle] of huts) litCabin(houses,x,riverbank(x,z)+.54,z,scale,angle)
   for (const [x,z,scale,angle] of waterside) litCabin(houses,x,elevation(x,z)+.37,z,scale,angle)
   chapelOnPoint(houses,windows)
-  winterWalk(houses)
+  winterWalk(houses,windows)
   group.add(westHill(seed,trees,houses,litCabin), snowRocks(seed), lanterns(windows,seed))
   const pines=makePines(low?trees.filter((_,idx)=>idx%2===0):trees,seed)
   houses.finish(group,new T.MeshLambertMaterial())
@@ -277,17 +281,5 @@ function chapelOnPoint(b: Batch, windows:number[]) {
     b.box(snow,tx+sign*.84,y+4.26,z+3.97,2.24,.23,1.85,0,-sign*.64)
     b.box(brass,tx+sign*.3,y+1.59,z+3.68,.12,.42,.11)
     windows.push(tx+sign*1.84,y+2.48,z+3.77)
-  }
-}
-
-function winterWalk(b: Batch) {
-  // Amber marker lights trace the winding path down the inlet's eastern shore.
-  for (let i=0;i<10;i++) {
-    const z=201+i*9.2, x=116+11*Math.sin((z-184)/17)
-    const y=riverbank(x,z)
-    if (y<1 || huts.some(([hx,hz])=>Math.hypot(hx-x,hz-z)<7)) continue
-    b.cyl(slate,x,y+1.38,z,.108,3.39)
-    b.box(0xffe8a7,x,y+3.14,z,.51,.8,.51,0,0,true)
-    b.box(slate,x,y+3.61,z,.69,.17,.69)
   }
 }

@@ -11,8 +11,9 @@ import { createEmbankment } from './embankment'
 import { createValley } from './valley'
 import type { Pine } from './valley/pines'
 import { createPlayer } from './ui/player'
+import { createProps, type loadProps } from './props'
 
-export function createWorld(ctx: Context): Part {
+export function createWorld(ctx: Context, models: ReturnType<typeof loadProps>['models'] = {}): Part {
   const { scene } = ctx
   scene.background = new Color(0x101c33)
   scene.fog = new Fog(0x243754, 200, 1300)
@@ -29,7 +30,8 @@ export function createWorld(ctx: Context): Part {
   const station = createPassengers(ctx)
   const bankTrees:Pine[]=[]
   const parts: Part[] = [createEnvironment(ctx,low?'low':'high'), createTown(ctx),
-    createEmbankment(ctx,bankTrees), createValley(ctx,low,bankTrees), createWaterfront(ctx), createCast(ctx)]
+    createEmbankment(ctx,bankTrees), createValley(ctx,low,bankTrees), createWaterfront(ctx), createCast(ctx),
+    createProps(ctx,models)]
   const player = createPlayer(ctx,director)
   const { camera, renderer, clock } = ctx
   const pose = camera.matrixWorld.clone(), lens = camera.projectionMatrix.clone()

@@ -208,7 +208,9 @@ function lightMaterial(time: T.IUniform<number>) {
         float strand = lamp.z > 0.5 ? smoothstep(1.7, 2.0, lamp.x) : 0.0;
         float minimum = lamp.z > 0.5 ? mix(2.6, 3.8 + 1.8 * smoothstep(2.5, 2.7, lamp.x), strand) : 3.5;
         float maximum = lamp.z > 0.5 && lamp.x < 10.0 ? 64.0 : 180.0;
-        pixels = clamp(size, lamp.x > 0.0 ? minimum : 1.0, maximum);
+        // The star keeps a readable size from the ridge at any resolution.
+        if (lamp.x > 10.0) minimum = height * 0.066;
+        pixels = clamp(size, lamp.x > 0.0 ? minimum : 1.0, max(maximum, minimum));
         gl_PointSize = pixels;
         float flicker = lamp.x < 0.0 ? 1.0 : 0.94 + 0.12 * sin(time * 2.1 + lamp.y * 80.0);
         light = vec4(lamp.x, lamp.y, flicker * (1.0 - smoothstep(340.0, 1080.0, depth)), lamp.z);
@@ -216,10 +218,10 @@ function lightMaterial(time: T.IUniform<number>) {
         // hold their gold. Fade the limb too, where strings overlap in profile.
         if (lamp.z > 0.5 && lamp.x < 10.0) {
           float ridge = smoothstep(120.0, 330.0, depth);
-          float chosen = smoothstep(0.66, 0.74, fract(lamp.y * 91.7));
+          float chosen = smoothstep(0.66, 0.74, fract(lamp.y * 91.7) + 0.34 * smoothstep(2.3, 2.75, lamp.x));
           vec2 outward = normalize(position.xz + 0.001), eye = normalize(cameraPosition.xz - position.xz);
           float limb = smoothstep(0.02, 0.5, dot(outward, eye));
-          light.z *= mix(1.0, mix(0.42, 1.25, chosen) * mix(0.36, 1.0, limb), ridge);
+          light.z *= mix(1.0, mix(0.42, 1.25, chosen) * mix(0.42, 1.0, limb), ridge);
           pixels *= 1.0 + ridge * chosen * strand * (0.8 + 0.9 * fract(lamp.y * 37.3));
           gl_PointSize = pixels;
         }
@@ -252,10 +254,12 @@ function lightMaterial(time: T.IUniform<number>) {
           if (light.x > 10.0) {
             // Four fine rays, with the north one twice as long.
             float up = 1.0 - 2.0 * gl_PointCoord.y;
-            float north = exp(-uv.x * 70.0) * max(0.0, 1.0 - uv.y / (up > 0.0 ? 1.0 : 0.5));
-            float east = exp(-uv.y * 70.0) * max(0.0, 1.0 - uv.x / 0.5);
-            rgb = vec3(1.0, 0.86, 0.56) * (1.0 - smoothstep(0.02, 0.1, r));
-            rgb += gold * (0.5 * halo * halo + 0.9 * (north + east));
+            // Rays never fall below about a pixel, however small the point.
+            float fine = min(70.0, pixels * 0.62);
+            float north = exp(-uv.x * fine) * max(0.0, 1.0 - uv.y / (up > 0.0 ? 1.0 : 0.5));
+            float east = exp(-uv.y * fine) * max(0.0, 1.0 - uv.x / 0.5);
+            rgb = vec3(1.0, 0.86, 0.56) * (1.0 - smoothstep(0.4, 1.0, r / max(0.1, 3.4 / pixels)));
+            rgb += gold * (0.8 * halo * halo + 1.15 * (north + east));
           }
         }
         gl_FragColor = vec4(rgb * light.z, 1.0);

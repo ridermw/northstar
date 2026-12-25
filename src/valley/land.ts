@@ -45,7 +45,16 @@ export function riverbank(x: number, z: number) {
   // Keep a solid rock shelf beneath all four corners of the promontory chapel.
   const apron = Math.hypot(Math.max(0,Math.abs(x-114)-11), Math.max(0,Math.abs(z-185)-7.5))
   const shelf = 15.5 - 28*smooth(apron,1,14+rocks*2)
-  return Math.min(16.5, Math.max(h,shelf))
+  const bank = Math.min(16.5, Math.max(h,shelf))
+  if (left || z>275 || x>160 || bank < -9 || bank>14) return bank
+  // Scour follows bedding planes on the eastern point. The remaining ledges
+  // are wide enough to hold snow, with steeper risers between the beds.
+  const joint = .7*Math.sin(z*.4+x*.12) + .55*Math.cos(z*.11-x*.6)
+  const phase = (bank+8.5+joint)/5.55
+  const floor = Math.floor(phase)
+  const cut = 5.55*(floor+smooth(phase-floor,.32,.72))-8.5-joint
+  const weight = smooth(bank,-9,-4)*(1-smooth(bank,9,14))*(1-smooth(edge,6,13))
+  return T.MathUtils.lerp(bank,cut,.84*weight)
 }
 
 export function bridgeDistance(x: number, z: number) {
@@ -63,9 +72,10 @@ export function shoreMesh(seed: number) {
     const y = riverbank(x, z)
     pos.setY(i, y)
     const wall = Math.hypot(y - riverbank(x+.9,z),y - riverbank(x,z+.9))
-    const light = .32 + smooth(bridgeDistance(x,z), 2, 15) * .45
+    const shadow = smooth(x,70,104)*(1-smooth(z,250,285))
+    const light = .32 + smooth(bridgeDistance(x,z), 2, 15) * (.45-.19*shadow)
     const cleft = Math.sin(x*.93+z*.27)+Math.sin(z*.42-x*.52)+.5*Math.cos(x*1.6)
-    c.setHex(0xe5edff).lerp(rock, smooth(wall+random()*.6,.77,1.75))
+    c.setHex(0xe5edff).lerp(rock, smooth(wall+random()*.6,.61,1.46))
     c.multiplyScalar(light*(.74 + random()*.19 + .1*Math.cos(.37*x+.23*z)+cleft*.084))
     c.toArray(colors,i*3)
   }

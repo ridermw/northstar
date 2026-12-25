@@ -4,11 +4,13 @@ import { Group, MeshBasicMaterial, PerspectiveCamera, Vector3 } from 'three'
 import { handoff } from '../cast/handoff.ts'
 import { heightAt } from '../environment/index.ts'
 import { trainPose } from '../railway/route.ts'
+import { STACK_X, STACK_Y } from '../railway/train.ts'
 import { plazaRadius, treeRadius } from '../town/layout.ts'
 import { createDirector } from './index.ts'
 import { followTrain, tour } from './tour.ts'
 
 const camera = new PerspectiveCamera(36, 16 / 9)
+const aspects = [0.4, 9 / 20, 390 / 844, 9 / 16, 3 / 4, 1, 1.1, 4 / 3, 21 / 9, 32 / 9, 16 / 9]
 
 function readFrame() {
   const { x, y, z } = camera.position
@@ -49,35 +51,38 @@ test('16:9 ridge view matches 02-B train, tree and inlet framing', () => {
   const [footX, footY] = uv(0, 0, 0)
   const [noseX, noseY] = uv(...trainPoint(0, 8, 2))
   const [tailX, tailY] = uv(...trainPoint(0, -80, 2))
-  // Lower than the reference star so the saddle and sky remain in the shot.
-  assert.ok(Math.hypot(starX - 0.65, starY - 0.112) < 0.003)
-  assert.ok(Math.abs(footX - starX) < 0.01 && footY - starY > 0.25 && footY - starY < 0.27)
-  assert.ok(Math.hypot(noseX - 0.543, noseY - 0.658) < 0.003)
-  assert.ok(Math.hypot(tailX - 0.199, tailY - 0.544) < 0.003)
-  assert.ok(Math.abs(noseX - tailX - 0.345) < 0.003)
+  // 02-B's star is at (.648, .079). Allow only the extra vertical room
+  // needed to show the new mountain crests and the full five-coach train.
+  assert.ok(Math.abs(starX - 0.648) < 0.001 && starY > 0.079 && starY < 0.104)
+  assert.ok(Math.abs(footX - starX) < 0.01 && footY - starY > 0.26 && footY - starY < 0.265)
+  assert.ok(Math.hypot(noseX - 0.551, noseY - 0.645) < 0.002)
+  assert.ok(Math.hypot(tailX - 0.195, tailY - 0.531) < 0.002)
+  assert.ok(Math.abs(noseX - tailX - 0.356) < 0.002)
   const [leftX, leftY] = uv(...trainPoint(0, -80, 0))
   const [rightX, rightY] = uv(...trainPoint(0, 8, 0))
   const slope = (rightY - leftY) / ((rightX - leftX) * camera.aspect)
-  assert.ok(slope > 0.185 && slope < 0.195)
+  assert.ok(slope > 0.185 && slope < 0.188)
   const [inletX, inletY] = uv(57, -8, 180)
   const deckY = rightY + slope * camera.aspect * (inletX - rightX)
-  assert.ok(inletX > starX && inletY < deckY - 0.1)
-  assert.ok(rightY - uv(0, 0, 115)[1] > 0.19)
+  assert.ok(inletX > starX && inletY < deckY - 0.104)
+  assert.ok(rightY - uv(0, 0, 115)[1] > 0.2)
 })
 
 test('the return catches the engine, then the dolly closes on the cab without losing the crown', () => {
   for (const [shot, u, v, noseU, noseV] of [
     [85, 0.605, 0.132, 0.392, 0.850],
-    [5, 0.651, 0.115, 0.580, 0.683],
-    [10, 0.640, 0.108, 0.596, 0.720],
-    [12, 0.640, 0.100, 0.606, 0.684],
-    [15, 0.610, 0.090, 0.734, 0.648],
+    [5, 0.659, 0.101, 0.583, 0.649],
+    [10, 0.671, 0.104, 0.594, 0.649],
+    [12, 0.675, 0.102, 0.586, 0.622],
+    [13, 0.676, 0.099, 0.583, 0.606],
+    [15, 0.664, 0.093, 0.580, 0.616],
+    [16, 0.637, 0.095, 0.598, 0.766],
   ]) {
     frame(shot)
     const [starX, starY] = uv(0, 79.7, 0)
     const [noseX, noseY] = uv(...trainPoint(railTime(shot), 8, 2))
-    assert.ok(Math.hypot(starX - u, starY - v) < 0.005, `star at ${shot}s`)
-    assert.ok(Math.hypot(noseX - noseU, noseY - noseV) < 0.005, `nose at ${shot}s`)
+    assert.ok(Math.hypot(starX - u, starY - v) < 0.002, `star at ${shot}s`)
+    assert.ok(Math.hypot(noseX - noseU, noseY - noseV) < 0.002, `nose at ${shot}s`)
   }
   let previous = Infinity
   for (let i = 0; i <= 15 * 60; i++) {
@@ -91,29 +96,35 @@ test('the return catches the engine, then the dolly closes on the cab without lo
 
 function skyFraction(t) {
   frame(t)
-  // Estimate the visible sky by projecting the highest ridge in each screen column.
-  const skyline = Array(80).fill(1)
+  // Trace screen columns rather than angles around the optical axis. The
+  // shifted lens can put the western edge beyond that sweep on ultrawides.
   const { x, z } = camera.position
-  const direction = camera.getWorldDirection(new Vector3())
-  const bearing = Math.atan2(direction.x, -direction.z)
-  for (let i = -100; i <= 100; i++) {
-    const angle = bearing + i / 100
-    for (let d = 600; d <= 2200; d += 12) {
-      const px = x + Math.sin(angle) * d, pz = z - Math.cos(angle) * d
-      const [u, v] = uv(px, heightAt(px, pz), pz)
-      if (u < 0 || u >= 1) continue
-      const column = Math.floor(u * skyline.length)
-      skyline[column] = Math.min(skyline[column], Math.max(0, v))
+  const columns = 80
+  let sum = 0
+  for (let i = 0; i < columns; i++) {
+    const ray = new Vector3((2 * i + 1) / columns - 1, 0.9, 0.5).unproject(camera).sub(camera.position)
+    const flat = Math.hypot(ray.x, ray.z)
+    let top = 1
+    for (let d = 300; d < 2300; d += 8) {
+      const px = x + ray.x * d / flat, pz = z + ray.z * d / flat
+      top = Math.min(top, uv(px, heightAt(px, pz), pz)[1])
     }
+    assert.ok(top < 1, `missing ridge in column ${i}`)
+    sum += Math.max(0, top)
   }
-  assert.ok(skyline.every(v => v < 1))
-  return skyline.reduce((sum, v) => sum + v, 0) / skyline.length
+  return sum / columns
 }
 
-test('the opening and low pass both show sky above the peaks', () => {
-  for (const t of [0, 12]) {
+test('the ridge descent keeps a strip of sky above the peaks', () => {
+  for (const aspect of [4 / 3, 2, 21 / 9, 32 / 9, 16 / 9]) {
+    camera.aspect = aspect
+    camera.updateProjectionMatrix()
+    const sky = skyFraction(0)
+    assert.ok(sky > 0.06 && sky < 0.09, `opening sky fraction at ${aspect}: ${sky}`)
+  }
+  for (const t of [1, 3, 5, 10, 12, 15, 18, 21, 24]) {
     const sky = skyFraction(t)
-    assert.ok(sky > 0.01, `sky fraction at ${t}s: ${sky}`)
+    assert.ok(sky > 0.06 && sky < 0.22, `sky fraction at ${t}s: ${sky}`)
   }
 })
 
@@ -151,10 +162,10 @@ test('the harbour pan and portrait lens ease both ways over the water', () => {
 
 test('the opening, square and handoff are repeatable after pause, seek and wrap', () => {
   const opening = frame(0)
-  assert.deepEqual(opening.slice(0, 3), [92.6, 84, 405])
-  assert.equal(camera.fov, 40.94)
-  assert.equal(camera.filmOffset, -9.19)
-  const axis = new Vector3(25.4, -39.62, 0).sub(camera.position).normalize()
+  assert.deepEqual(opening.slice(0, 3), [88, 81, 399])
+  assert.equal(camera.fov, 42)
+  assert.equal(camera.filmOffset, -9.272)
+  const axis = new Vector3(24.805, -43.5, 0).sub(camera.position).normalize()
   assert.ok(axis.distanceTo(camera.getWorldDirection(new Vector3())) < 1e-10)
   visible(0, 83, 0)
   visible(39, 33, 289)
@@ -232,7 +243,7 @@ function checkContinuity(aspect) {
 }
 
 test('velocity and acceleration match across all 30 joins including the seam', () => {
-  for (const aspect of [9 / 20, 9 / 16, 1, 16 / 9]) checkContinuity(aspect)
+  for (const aspect of aspects) checkContinuity(aspect)
 })
 
 test('named shots cut directly and tour rejoins at the current clock time', () => {
@@ -250,7 +261,7 @@ test('named shots cut directly and tour rejoins at the current clock time', () =
     assert.deepEqual(readFrame(), expected)
   }
   director.go('reveal')
-  assert.equal(camera.filmOffset, -9.19)
+  assert.equal(camera.filmOffset, -9.272)
   director.go('train')
   assert.equal(camera.filmOffset, 0)
   const train = readFrame()
@@ -278,13 +289,14 @@ test('dolly stays clear of the roof, train, tree and spectator envelopes', () =>
 })
 
 test('the star and locomotive stay in shot from the return over the ridge to the low pass', () => {
-  for (const aspect of [9 / 20, 9 / 16, 1, 1.1, 4 / 3, 16 / 9]) {
+  for (const aspect of aspects) {
     camera.aspect = aspect
     camera.updateProjectionMatrix()
     for (let i = -5 * 60; i <= 16 * 60; i++) {
       const shot = (90 + i / 60) % 90
       frame(shot)
       visible(0, 83, 0)
+      visible(...trainPoint(railTime(shot), STACK_X, STACK_Y))
       for (const offset of [-7, 8]) for (const height of [0, 5]) for (const side of [-2, 0, 2]) {
         visible(...trainPoint(railTime(shot), offset, height, side))
       }
@@ -296,8 +308,27 @@ test('the star and locomotive stay in shot from the return over the ridge to the
   assert.ok(camera.position.y < 40 && delta.length() < 32 && delta.dot(forward) > 15)
 })
 
+test('the stack passes left of the crown before the plume drops below the tree', () => {
+  for (const aspect of aspects) {
+    camera.aspect = aspect
+    camera.updateProjectionMatrix()
+    for (let i = 10 * 60; i <= 18 * 60; i++) {
+      const t = i / 60
+      frame(t)
+      const [starX, starY] = uv(0, 79.7, 0)
+      const footY = uv(0, 0, 0)[1]
+      const height = footY - starY
+      const [stackX, stackY] = uv(...trainPoint(t, STACK_X, STACK_Y))
+      // A wider phone lens shrinks both subjects. Use the projected tree
+      // height as the ruler and allow the rising steam room below the skirt.
+      const clear = (starX - stackX) * aspect > 0.64 * height || stackY > footY + 0.25 * height
+      assert.ok(clear, `stack at ${t}s, ${aspect}`)
+    }
+  }
+})
+
 test('follow keeps cab and nose in frame without backing into scenery on narrow screens', () => {
-  for (const aspect of [390 / 844, 9 / 16, 1, 1.5, 1.65, 16 / 9]) {
+  for (const aspect of [...aspects, 1.5, 1.65]) {
     camera.aspect = aspect
     camera.updateProjectionMatrix()
     let opening

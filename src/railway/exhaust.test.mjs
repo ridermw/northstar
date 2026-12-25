@@ -4,6 +4,29 @@ import { Group, PerspectiveCamera, Vector3 } from 'three'
 import { buildEffects } from './effects.ts'
 import { trainPose } from './route.ts'
 import { STACK_X } from './train.ts'
+import { tour } from '../director/tour.ts'
+
+test('the close pass thins steam in view depth while leaving every billow in place', () => {
+  const root = new Group(), camera = new PerspectiveCamera(36, 16 / 9)
+  const update = buildEffects(root, new Group(), camera, 1225)
+  const { position, color } = root.getObjectByName('Chimney exhaust').geometry.attributes
+  for (const time of [0, 5, 10, 15, 16, 17, 18]) {
+    tour(camera, time)
+    update(time)
+    const points = position.array.slice(), tones = color.array.slice()
+    const sight = camera.getWorldDirection(new Vector3())
+    camera.position.addScaledVector(sight, -120)
+    update(time)
+    assert.deepEqual(position.array, points)
+    if (time <= 10) assert.deepEqual(color.array, tones)
+    else {
+      const stack = color.count - 4
+      const billow = stack - 8 * 11
+      assert.ok(tones[4 * billow + 3] < color.getW(billow) * 0.65)
+      assert.ok(tones[4 * stack + 3] > color.getW(stack) * 0.7)
+    }
+  }
+})
 
 test('silver exhaust reaches the rear coaches and thins over the eastern inlet', () => {
   const root = new Group()

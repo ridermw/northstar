@@ -18,15 +18,15 @@ function ease(u: number) {
 }
 
 const marks = [
-  // 0: Shift the lens left instead of panning west. The viaduct stays shallow
-  // against the inlet, then steepens as the camera swings alongside the cab.
-  mark(92.6, 84, 405,   25.4, -39.62, 0, 40.94, -9.19),
-  mark(109, 81, 405,    25.9, -36.9, 0, 40, -9),
-  mark(124, 76, 399,    16.6, -32.7, 0, 39, -8),
-  mark(134, 65, 384,   -10, -26.3, 0,   37, -5),
-  mark(140, 48, 358,   -56, -22.6, 0,   36, -1),
-  mark(143, 39, 338,   -56.6, -29, 0,   39),
-  mark(148, 46, 330,   135, 39, 300,    44),
+  // 0: Hold the lens through the ridge descent. Move ahead of the chimney
+  // before dropping to cab height so the plume stays left of the town tree.
+  mark(88, 81, 399,     24.805, -43.5, 0,   42, -9.272),
+  mark(107, 79, 399,    29.442, -44.2, 0,   42, -9.926),
+  mark(124, 74, 392,    18.964, -44.181, 0, 42, -9.323),
+  mark(137, 64, 378,    -0.581, -41.337, 0, 42, -7.976),
+  mark(145, 49, 355,   -13.056, -36.519, 0, 42, -7.225),
+  mark(149, 39, 333,   -13.415, -35.765, 0, 43, -6.831),
+  mark(155.5, 47, 328,   9.465, -37.015, 0, 46, -4.044),
 
   // 21: Let the chapel slide right as the piers rise into frame, then follow
   // the quay towards the tree.
@@ -91,13 +91,20 @@ export function tour(camera: PerspectiveCamera, seconds: number) {
   // Hold it from 85s through 16s so the cab cannot slip outside a narrow frame.
   const crop = Math.min(1, Math.max(0, (1.32 - camera.aspect) * 1.15))
   const shot = ((i + n) % n + u) * step
-  const back = (ease((30 - shot) / 14) + ease((shot - 73) / 12)) * crop
+  const returnCrop = ease((shot - 73) / 12)
+  const back = (ease((30 - shot) / 14) + returnCrop) * crop
+  // Release the ridge pan as the cab grows, without zooming out of the pass.
+  const ridgePan = (ease((12 - shot) / 7) + returnCrop) * crop * 0.38
+  // Wider screens include taller peaks at both edges. Give them headroom
+  // on the ridge, then return to the same cab lens by the low pass.
+  const peaks = Math.min(3, 2 * Math.max(0, camera.aspect - 16 / 9))
+  const headroom = peaks * (ease((12 - shot) / 9) + returnCrop)
   // The courier walks in from the left. Keep both faces in the portrait crop,
   // then follow the parcel back to Santa as the courier steps away.
   const court = Math.min(1, Math.max(0, (1.55 - camera.aspect) / 1.03))
   camera.position.set(x, y, z)
-  camera.lookAt(x + sample('dx') * (1 - back * 0.38) + court * sample('pan'), y + sample('dy'), z + sample('dz'))
-  const fov = sample('fov') + portrait * 16 + back * 10 + court * sample('widen')
+  camera.lookAt(x + sample('dx') * (1 - ridgePan) + court * sample('pan'), y + sample('dy'), z + sample('dz'))
+  const fov = sample('fov') + portrait * 16 + back * 10 + court * sample('widen') + headroom
   // Keep the landscape lens shift in projection units. Very tall phones need
   // the same horizontal coverage as 9:16 as the engine passes the camera.
   const width = Math.min(1, camera.aspect * 16 / 9)

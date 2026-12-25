@@ -106,10 +106,16 @@ function vaults(b: Batch) {
         const distance = Math.sqrt(d2)
         const throwLight = lamp ? lamp.power / (1 + d2 * 0.29) : 0
         const course = 0.94 + 0.13 * Math.sin(2.9 * length + bay) + 0.08 * Math.cos(z * 4.6 + length)
-        const wash = throwLight * course * (1 - THREE.MathUtils.smoothstep(distance, 3.8, 7.1))
+        // The snow on the springing ledge reflects the lamplight upward. A
+        // broken lip leaves cool gaps even directly beneath an inspection lamp.
+        const snow = Math.exp(-((y - spring) ** 2) / 8 - ((z - lampZ) ** 2) / 4)
+        const bounce = snow * (2.6 + 0.82 * Math.sin(3 * z + bay))
+        const wash = throwLight * (course + bounce) * (1 - THREE.MathUtils.smoothstep(distance, 5, 7.25))
         const wet = 1 - 0.42 * Math.exp(-((y - 5.6) ** 2) / 5)
         const sky = (0.56 + 0.91 * (z / depth) ** 2) * (0.8 + 0.13 * Math.sin(x + bay)) * wet
-        colors.push(sky + wash, sky * 1.12 + 0.29 * wash, sky * 1.55 + 0.045 * wash)
+        const twilight = 0.25 + 0.75 * Math.abs(Math.cos(bay * 2.3 + 0.3))
+        const rim = twilight * Math.max(0, z / depth) ** 3 * (1.23 + 0.37 * Math.cos(length * 1.3))
+        colors.push(sky + wash + rim, sky * 1.12 + 0.29 * wash + rim, sky * 1.55 + 0.045 * wash + 1.34 * rim)
         if (row && j) indices.push(i - slices - 2, i - slices - 1, i, i, i - 1, i - slices - 2)
       }
     })
@@ -121,7 +127,7 @@ function vaults(b: Batch) {
 // silhouette when seen from the lake.
 function arch(random: () => number, ledges: SnowLedge[]) {
   const positions: number[] = [], colors: number[] = [], uvs: number[] = [], indices: number[] = []
-  function quad(a: Point, b: Point, c: Point, d: Point, shade: number, surface: 'wall' | 'edge' | 'block' = 'wall') {
+  function quad(a: Point, b: Point, c: Point, d: Point, shade: number, surface: 'wall' | 'edge' | 'block' = 'wall', spill = 0) {
     const i = positions.length / 3
     // Cut wedges from the uninterrupted faces of the largest blocks.
     const pale = random() > 0.5
@@ -132,14 +138,14 @@ function arch(random: () => number, ledges: SnowLedge[]) {
       const damp = 0.32 * Math.max(0, streak) + 0.31 * Math.exp(-((p[1] - 4) ** 2) / 9)
       const value = shade * (1.08 - damp)
       const ochre = surface === 'block' && pale ? 0.42 : 0.11
-      colors.push(value * (1 + ochre), value * 1.13, value * (1.35 + damp * 0.44 - 0.45 * ochre))
+      colors.push(value * (1 + ochre) + spill, value * 1.13 + 0.33 * spill, value * (1.35 + damp * 0.44 - 0.45 * ochre) + 0.05 * spill)
       if (surface === 'block') uvs.push(u + (p === a || p === d ? 0 : 0.114), v + (p === a || p === b ? 0 : 0.078))
       else if (surface === 'edge') uvs.push(p[2] / 4.2, (p[1] + Math.abs(p[0])) / 4.2)
       else uvs.push(p[0] / 4.2, p[1] / 4.2)
     }
     indices.push(i, i + 1, i + 2, i, i + 2, i + 3)
   }
-  for (const { center, radius, half } of spans) {
+  for (const [bay, { center, radius, half }] of spans.entries()) {
     // Recessed courses under the coping interrupt the long, straight deck.
     for (const sign of [-1, 1]) {
       const z = sign * 3.071
@@ -171,10 +177,15 @@ function arch(random: () => number, ledges: SnowLedge[]) {
           const recess = z + 0.1 * sign
           quad(stone(edge, 0, recess), stone(edge, size, recess), stone(angle, size, face), stone(angle, 0, face), 0.54, 'block')
         }
-        quad(stone(a, 0, z), stone(a, 0, face), stone(b, 0, face), stone(b, 0, z), 0.84, 'block')
+        const lamp = inspectionLights.get(bay)
+        const shoulder = Math.max(0, -Math.cos((a + b) / 2))
+        const spill = lamp && sign > 0 ? lamp.power * 0.19 * shoulder ** 4 * (0.85 + 0.35 * chip) : 0
+        quad(stone(a, 0, z), stone(a, 0, face), stone(b, 0, face), stone(b, 0, z), 0.84, 'block', spill)
         quad(stone(a, size, z), stone(a, size, face), stone(b, size, face), stone(b, size, z), 1.25, 'edge')
         const rim = face + sign * 0.054
-        quad(stone(start, nick, rim), stone(start, 0.18, rim), stone(end, 0.18, rim), stone(end, 0.03, rim), 1.92, 'block')
+        const moon = (1 - chip ** 2) * Math.max(0, Math.cos(a - 0.52))
+        quad(stone(start, nick, rim), stone(start, 0.18, rim), stone(end, 0.18, rim), stone(end, 0.03, rim),
+          1.45 + 3.8 * moon, 'block', 0.56 * spill)
         // Powder rests on the upper shoulders, not on the vertical jambs.
         const frost = Math.sin((a + b) / 2) ** 3 * (0.18 + 0.82 * random())
         if (frost > 0.21) ledges.push({ left: stone(start, size, rim), right: stone(end, size, rim), side: sign, frost })
@@ -189,7 +200,9 @@ function arch(random: () => number, ledges: SnowLedge[]) {
         for (let j = 1; j < levels.length; j++) {
           const y = levels[j - 1], top = levels[j]
           const shade = top === 15.4 || top === 28.53 ? 0.55 : 1
-          quad([x, y, z], [edge, y, z], [edge, top, z], [x, top, z], shade)
+          const lamp = inspectionLights.get(bay)
+          const reflected = side < 0 && z > 0 && lamp ? lamp.power * 0.043 * Math.exp(-((y - 15) ** 2) / 10) : 0
+          quad([x, y, z], [edge, y, z], [edge, top, z], [x, top, z], shade, 'wall', reflected)
         }
       }
       const foot = center + (half - 2.67) * side
@@ -199,28 +212,35 @@ function arch(random: () => number, ledges: SnowLedge[]) {
   }
   // Project the pier stones from the wall with bevelled returns. The back is
   // already closed by the wall; using a second box here causes distant flicker.
-  function quoin(x: number, y: number, side: number, w: number, h: number, front: number, back: number, shade: number) {
+  function quoin(x: number, y: number, side: number, w: number, h: number, front: number, back: number, shade: number, spill = 0) {
     const face: Point[] = [], base: Point[] = []
     for (const [dx, dy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
       const bevel = 0.018 + 0.026 * random()
       base.push([x + dx * w / 2, y + dy * h / 2, side * back])
       face.push([x + dx * (w / 2 - bevel), y + dy * (h / 2 - bevel), side * front])
     }
-    quad(face[0], face[1], face[2], face[3], shade, 'block')
+    quad(face[0], face[1], face[2], face[3], shade, 'block', spill)
     for (let i = 0; i < 4; i++) {
       const next = (i + 1) % 4
       quad(base[i], base[next], face[next], face[i], i === 2 ? shade : 0.68, 'block')
     }
   }
-  for (const x of piers) {
+  for (const [bay, x] of piers.entries()) {
     for (const side of [-1, 1]) {
+      const lamp = inspectionLights.get(bay)
       for (let i = 0; i < 9; i++) {
-        quoin(x, 16.96 + i * 1.12, side, 0.79, 1.07, 3.21, 3.13, 1.06 + 0.48 * random())
+        const y = 16.96 + i * 1.12
+        const bounce = lamp && side > 0 ? lamp.power * 0.062 * Math.exp(-((y - spring) ** 2) / 10) : 0
+        quoin(x, y, side, 0.79, 1.07, 3.21, 3.13, 1.06 + 0.48 * random(), bounce)
       }
       for (const edge of [-1, 1]) {
         for (let i = 0; i < 12; i++) {
           const width = i % 2 ? 0.76 : 0.51
-          quoin(x + edge * (2.1 - width / 2), 5.88 + i * 0.79, side, width, 0.74, 2.98, depth, 1.32 + 0.42 * random())
+          const y = 5.88 + i * 0.79
+          // Light reflected by the snow skirt below the lamp catches only
+          // the outboard stones, interrupted by the cornice's deep shadow.
+          const bounce = lamp && edge > 0 && side > 0 ? lamp.power * 0.128 * Math.exp(-((y - 13) ** 2) / 9) : 0
+          quoin(x + edge * (2.1 - width / 2), y, side, width, 0.74, 2.98, depth, 1.32 + 0.42 * random(), bounce)
         }
       }
     }
@@ -235,9 +255,9 @@ function snowMantle(bridge: THREE.Group, random: () => number, ledges: SnowLedge
   for (const { left, right, side, frost } of ledges) {
     const p = vertices.length / 3
     for (const [x, y, z] of [left, right]) {
-      const h = frost * (0.12 + random() * 0.21)
+      const h = frost * (0.12 + random() * 0.3)
       vertices.push(x, y - 0.05, z, x, y + h, z - 0.09 * side, x, y + 0.025, depth * side)
-      colors.push(0.42, 0.53, 0.75, 0.98, 1.01, 1.1, 0.68, 0.73, 0.9)
+      colors.push(0.42, 0.53, 0.75, 1.03 + h, 1.12 + h, 1.32 + h, 0.68, 0.73, 0.9)
     }
     indices.push(p, p + 1, p + 3, p + 1, p + 4, p + 3, p + 1, p + 2, p + 4, p + 2, p + 5, p + 4)
   }
@@ -332,7 +352,7 @@ function crossing(parent: THREE.Group, stone: THREE.Material, seed: number, rand
   const facing = new THREE.Mesh(arch(random, ledges), masonry(surfaces.walls, fallback, false))
   facing.name = 'Viaduct facing'
   bridge.add(inner, facing)
-  for (const x of piers) {
+  for (const [bay, x] of piers.entries()) {
     if (Math.abs(x) === BRIDGE_HALF) {
       b.box(cutStone, x, 9.7, 0, 4.2, 37.4, 5.6)
       b.box(cutStone, x, -2, 0, 5.33, 14, 6.42)
@@ -345,7 +365,8 @@ function crossing(parent: THREE.Group, stone: THREE.Material, seed: number, rand
     for (const side of [-1, 1]) {
       for (let k = 0; k < 5; k++) {
         const dx = random() * 4 - 2
-        b.oval(snow, x + dx, 15.96, side * 3.13, 0.47 + random() * 0.64, 0.12 + random() * 0.22, 0.47)
+        const lit = inspectionLights.has(bay) && dx > 0.55 && side > 0
+        b.oval(lit ? 0xffcc99 : snow, x + dx, 15.96, side * 3.13, 0.47 + random() * 0.64, 0.12 + random() * 0.22, 0.47)
         b.oval(snow, x - dx, 5.4, side * 3.37, 0.62 + random() * 0.48, 0.19, 0.26)
       }
       pierTrim(b, x, side)

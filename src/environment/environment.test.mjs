@@ -3,6 +3,7 @@ import test from 'node:test'
 import { Frustum, Matrix4, PerspectiveCamera, Scene, Vector3 } from 'three'
 import { heightAt, createEnvironment } from './index.ts'
 import { inletDistance } from '../coast.ts'
+import { elevation, waterside } from '../valley/harbor.ts'
 import { tour } from '../director/tour.ts'
 
 test('repeated height samples, level town, open water and clear approach', () => {
@@ -187,4 +188,25 @@ test('the town mesh follows the cove without a seam or excess detail', () => {
   assert.ok(faces < 9000, `Cove faces: ${faces}`)
   // The bank drops 12 m in 6 m, so single faces on its tight bends cut corners.
   assert.ok(error < 2.5 && total / faces < .12, `Surface error: ${error}, mean ${total / faces}`)
+})
+
+test('water drift closes on the flight and on the full train lap', () => {
+  const scene = new Scene()
+  const part = createEnvironment({ scene, seed: 1225, clock: { time: 0 } }, 'low')
+  const water = scene.children[0].children.find(o => o.material.uniforms?.inlet)
+  const shader = water.material.fragmentShader
+  // The only uses of the clock are angles with a whole number of turns.
+  const rates = [...shader.matchAll(/time\s*\*\s*([\d.]+)/g)].map(m => Number(m[1]))
+  assert.equal([...shader.matchAll(/\btime\b/g)].length, rates.length + 1)
+  assert.ok(rates.length >= 2)
+  for (const rate of rates) assert.ok(Math.abs(rate*360/(2*Math.PI) - Math.round(rate*360/(2*Math.PI))) < 1e-6)
+  const swell = rates.find(rate => rate > .1)
+  assert.ok(Math.abs(swell*90/(2*Math.PI) - 2) < 1e-6)
+
+  // Ice hugs the built terraces: they are shore in the lookup, not open water.
+  const { data, width } = water.material.uniforms.inlet.value.image
+  const range = (x, z) => data[4*(Math.floor((z+180)/2)*width + Math.floor((x+216)/2))]
+  for (const [x, z] of waterside) if (elevation(x, z) > -7.9) assert.equal(range(x, z), 0, `Terrace ${x}, ${z}`)
+  assert.ok(range(57, 190) > 30)
+  part.dispose()
 })

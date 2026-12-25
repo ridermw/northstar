@@ -3,7 +3,7 @@ import type { Context, Part } from '../core/types'
 import { surface } from '../materials.ts'
 import { inletDistance } from '../coast.ts'
 import { riverbank } from '../valley/land.ts'
-import { docks, landing } from '../valley/harbor.ts'
+import { docks, elevation, landing, quayEdge } from '../valley/harbor.ts'
 import { boughAtlas, snowySpruce } from './boughs.ts'
 import { routeLength, sampleTrack } from '../railway/route.ts'
 
@@ -99,17 +99,35 @@ function drift(x: number, z: number, seed: number) {
 // horns stepping down its ridge, so near and far ranges slide past each other.
 const massifs = [
   // The western wall leans down towards town behind a dark, nearer shoulder.
-  [-62,1210,214,96,300,.8],[-45,1240,190,84,430,.78],[-37,840,92,64,330,.36],[-58,800,96,40,220,.4],
+  [-62,1210,206,96,300,.8],[-45,1240,186,84,430,.78],[-37,840,92,64,330,.36],[-58,800,96,40,220,.4],
   // Broken summits either side of the glacier at the head of the fjord.
   [-29,1500,176,108,230,.86],[-20.5,1330,116,74,150,.66],[-14,1690,166,118,200,.84],
-  [-4,1510,112,62,170,.66],[4,1730,170,97,240,.88],[14,1500,128,128,180,.72],
-  [23,1680,196,70,300,.86],[34,1430,150,112,240,.76],[44,1600,206,58,300,.82],
+  [-4,1510,112,62,170,.66],[4,1700,166,97,270,.74],[14,1500,128,128,180,.72],
+  [23,1650,212,70,330,.74],[34,1430,150,112,240,.76],[44,1600,206,58,300,.82],
   [58,1130,146,20,280,.56],[71,1420,204,150,350,.62],
   // The remaining walls close the basin behind the ridge and the station.
   [88,1090,158,190,300,.55],[106,1370,199,30,350,.6],[127,1120,150,215,310,.55],[149,1400,188,70,340,.6],
   [171,1190,150,265,320,.55],[194,1430,194,110,330,.6],[216,1130,156,300,310,.55],[239,1390,201,160,350,.6],
   [259,1090,162,340,300,.55],[278,1340,198,200,340,.6],[-75,1060,150,20,260,.55],
 ]
+
+// Broken crests join the massifs. Each entry is a bearing in degrees and a
+// height; the line between two entries is one straight, tilted ridge.
+type Crest = {r:number;sway:number;front:number;back:number;line:number[][]}
+const crests: Crest[] = [
+  // Bare foothills form a dark shelf along the head of the fjord.
+  {r:1235,sway:52,front:.34,back:.5,line:[[-90,70],[-66,88],[-52,60],[-41,74],[-33,46],[-26,63],[-19,39],[-13,55],
+    [-7,34],[-1,51],[5,38],[10,60],[16,41],[22,66],[29,48],[37,78],[47,57],[60,84],[75,66],[90,82]]},
+  // The main wall runs behind it, unbroken from the western massif to the east.
+  {r:1600,sway:74,front:.5,back:.6,line:[[-90,150],[-70,120],[-57,148],[-48,108],[-39,139],[-34,98],[-27,122],[-23,88],
+    [-18,112],[-12,122],[-8,80],[-3,106],[1,76],[7,114],[11,82],[17,106],[20,92],[26,146],[31,103],[38,135],[45,155],[56,112],[70,150],[90,130]]},
+]
+function crest(bearing: number, line: number[][]) {
+  let i = 1
+  while (i<line.length-1 && line[i][0]<bearing) i++
+  const [a,low] = line[i-1], [b,high] = line[i]
+  return mix(low,high,Math.min(1,Math.max(0,(bearing-a)/(b-a))))
+}
 
 type Horn = {x:number;z:number;top:number;reach:number;faces:number[][]}
 const horns: Horn[] = massifs.flatMap(([bearing,r,height,heading,length,steep],m) => {
@@ -156,7 +174,7 @@ function mountains(x: number, z: number, seed: number) {
   const channel = fade(0, 165, z)*fade(545, 340, z)
   // An arm of the fjord runs north-east behind town, up to the glacier snouts.
   const arm = fade(-.27,-.1,nx)*fade(.8,.62,nx)*fade(.05,-.25,nz)
-  const rise = fade(mix(459,1180,arm), mix(680,1370,arm), radial)*mix(1, fade(665, 825, r), channel)
+  const rise = fade(mix(459,985,arm), mix(680,1120,arm), radial)*mix(1, fade(665, 825, r), channel)
   if (!rise) return -12
 
   // Wooded foothills lap over each other, then glaciers climb between the horns.
@@ -177,6 +195,14 @@ function mountains(x: number, z: number, seed: number) {
     for (const face of horn.faces) drop = Math.max(drop,dx*face[0]+dz*face[1])
     // Headwalls steepen towards the summit and ease into a snow apron.
     rock = Math.max(rock,horn.top-drop-26*(1-Math.exp(-drop/21)))
+  }
+  if (nz<.1 && r>900) {
+    const bearing = Math.atan2(px,-pz)*360/tau, distance = Math.hypot(px,pz)
+    for (const {r:middle,sway,front,back,line} of crests) {
+      const offset = distance-middle-sway*Math.sin(bearing*.21+middle)
+      const drop = offset<0 ? -front*offset : back*offset
+      rock = Math.max(rock,mix(-99,crest(bearing,line)-drop,fade(.1,-.1,nz)))
+    }
   }
   if (rock>height-12) {
     const chipped = 21*(facet(x/64,z/64,seed+31)-.5) + 13*(facet(x/27,z/27,seed+32)-.5)
@@ -460,15 +486,16 @@ function ranges(seed: number, quality: Quality) {
         float snow = smoothstep(.7,.9,cover + .10*alpine + .16*crown);
         float light = smoothstep(.16,.9,dot(n,normalize(vec3(-.9,.5,.16))))*(1.-.81*shadow);
         vec3 stone = mix(vec3(.055,.085,.14),vec3(.17,.225,.315),light);
-        vec3 frost = mix(vec3(.2,.265,.38),vec3(.69,.77,.89),light);
+        vec3 frost = mix(vec3(.225,.295,.415),vec3(.76,.84,.96),light);
         frost += vec3(.134,.15,.17)*crown*(.24+.76*light);
         float ice = smoothstep(.64,.87,vein*.54+grit*.46)*light*crown;
         frost *= .62+.38*smoothstep(20.,120.,world.y);
         vec3 col = mix(stone,frost+ice*vec3(.10,.14,.18),snow) * mix(1.,.72+.28*smoothstep(.12,.6,buttress),upper) * (.823+.24*grit+.14*vein-.19*shadow);
         float mist = 1.-smoothstep(4.,92.,world.y+(drift-.5)*35.);
         // Nearer shoulders fall into shade. Each range behind them is paler.
-        col *= mix(.68,1.,smoothstep(760.,1130.,r));
-        float haze = .02 + .05*alpine + .24*farRange + .34*mist*(.4+drift)*alpine;
+        col *= mix(.68,1.,smoothstep(760.,1130.,r)) * mix(.72,1.,max(smoothstep(1255.,1400.,r),smoothstep(62.,96.,world.y)));
+        float behind = smoothstep(1270.,1420.,r);
+        float haze = .02 + .05*alpine + .2*farRange + mist*(.4+drift)*alpine*mix(.11,.46,behind);
         haze += .12*smoothstep(550.,1850.,length(world-cameraPosition));
         col = mix(col,vec3(.265,.34,.465),haze);
         gl_FragColor = vec4(pow(col,vec3(2.2)),1.);
@@ -728,7 +755,7 @@ function valleyMist() {
         vec3 tint = mix(vec3(.32,.423,.557),vec3(.61,.48,.383),light*(.16+.22*drift));
         float alpha = depth*mask*(.18+.102*drift+.073*wisps);
         // Lift the veil off the open cove so its far shoreline stays legible.
-        alpha *= 1.-.6*smoothstep(58.,104.,basin.x)*(1.-smoothstep(6.,34.,altitude));
+        alpha *= 1.-.72*smoothstep(40.,120.,basin.x);
         gl_FragColor = vec4(pow(tint,vec3(2.2)),alpha);
         #include <colorspace_fragment>
       }`,
@@ -748,7 +775,10 @@ function inletMap(seed: number) {
   const range = new Float32Array(width*height)
   for (let j=0; j<height; j++) for (let i=0; i<width; i++) {
     const x = x0+(i+.5)*cell, z = z0+(j+.5)*cell
-    range[j*width+i] = Math.max(heightAt(x,z,seed),riverbank(x,z))>sea+.05 ? 0 : 99
+    // The quay wall steps in and out per bay, and the fishing terraces lie below it.
+    const quay = z>112 && Math.abs(x)<=186 && z<quayEdge(Math.round(x/12))
+    const ground = Math.max(heightAt(x,z,seed),riverbank(x,z),elevation(x,z))
+    range[j*width+i] = quay || ground>sea+.05 ? 0 : 99
   }
   // Two sweeps carry the nearest shore across the open water.
   const relax = (i: number, j: number, di: number, dj: number) => {
@@ -784,8 +814,10 @@ function inletMap(seed: number) {
 }
 
 function fjord(time: THREE.IUniform<number>, seed: number) {
+  // The chapel floor stands .7 m above the point, wherever that is regraded.
+  const chapel = riverbank(114,185)+.7-sea
   const mat = new THREE.ShaderMaterial({
-    uniforms: {time, inlet: {value:inletMap(seed)}},
+    uniforms: {time, inlet: {value:inletMap(seed)}, chapel: {value:chapel}},
     vertexShader:`
       varying vec3 world;
       void main() {
@@ -795,6 +827,7 @@ function fjord(time: THREE.IUniform<number>, seed: number) {
     fragmentShader:`
       varying vec3 world;
       uniform float time;
+      uniform float chapel;
       uniform sampler2D inlet;
       ${field}
       float lobe(float x, float width) {
@@ -819,11 +852,17 @@ function fjord(time: THREE.IUniform<number>, seed: number) {
       void main() {
         vec3 v = cameraPosition-world;
         float dist = length(v);
-        float wind = grain(world.xz*vec2(.021,.042)+time*.008);
+        // Every layer drifts around a closed loop: 45, 30 and 22.5 seconds. The
+        // surface repeats exactly on both the 90 s flight and the full train lap.
+        float turn = time*.1396263402;
+        vec2 swell = vec2(sin(turn),cos(turn));
+        vec2 lap = vec2(sin(turn*1.5),cos(turn*1.5));
+        vec2 flick = vec2(cos(turn*2.),sin(turn*2.));
+        float wind = grain(world.xz*vec2(.021,.042)+.12*swell);
         vec2 p = world.xz * vec2(.38,1.73);
-        float wave = grain(p*.27+vec2(time*.085,wind*2.-time*.14));
-        float ripple = grain(vec2(p.x+.07*p.y,p.y+.18*p.x)+vec2(wind,time*.31));
-        float tiny = grain(p*1.97+vec2(time*.38,-wave));
+        float wave = grain(p*.27+vec2(0.,wind*2.)+1.15*swell);
+        float ripple = grain(vec2(p.x+.07*p.y,p.y+.18*p.x)+vec2(wind,0.)+1.5*lap);
+        float tiny = grain(p*1.97-vec2(0.,wave)+1.4*flick);
         float chop = .43*wave+.38*ripple+.19*tiny;
         float fresnel = pow(1.-abs(v.y/dist),4.);
         vec3 col = mix(vec3(.047,.088,.157),vec3(.163,.232,.334),fresnel);
@@ -862,6 +901,13 @@ function fjord(time: THREE.IUniform<number>, seed: number) {
             float west = min(min(abs(quay+73.),abs(quay+34.)),abs(quay+8.));
             float east = min(min(abs(quay-7.),abs(quay-23.)),min(abs(quay-68.),abs(quay-79.)));
             float cabins = lobe(min(west,east),1.48)*lobe((world.z-143.)*ray.y-8.,6.5)*smoothstep(142.,149.,world.z);
+            // Warm chapel windows: the tall belfry, then the four bays of the nave.
+            float chapelX = world.x-(world.z-190.)*ray.x+bend*.62;
+            float chapelY = (world.z-190.)*ray.y+(wave-.5)*5.;
+            float bay = chapelX-(112.6+3.4*clamp(round((chapelX-112.6)/3.4),0.,3.));
+            float cliff = lobe(chapelX-107.,1.25)*lobe(chapelY-chapel-12.9,4.2)
+              + .7*lobe(bay,.72)*lobe(chapelY-chapel-4.2,3.2);
+            cliff *= smoothstep(190.,198.,world.z)*(.2+1.25*smoothstep(.4,.66,.6*ripple+.4*tiny));
             float treeX = world.x-world.z*ray.x+bend*2.3;
             float treeY = world.z*ray.y + (wave-.5)*13.;
             // The tree is the tallest light in town. Its column runs unbroken in
@@ -878,7 +924,7 @@ function fjord(time: THREE.IUniform<number>, seed: number) {
             float glint = .13+.56*smoothstep(.42,.65,chop)+1.26*smoothstep(.61,.82,chop);
             float sparkle = smoothstep(.57,.87,.64*tiny+.36*ripple);
             float lights = (.4*lantern+.34*windows+.55*pier+.3*cabins)*(1.-.62*cove.y);
-            float amber = lights*(glint+.5*sparkle)+1.5*column;
+            float amber = lights*(glint+.5*sparkle)+2.1*column+2.4*cliff;
             // Hold colour in overlapping reflections rather than clipping
             // the whole run of glints to the same bright orange.
             amber /= 1.+.58*amber;
@@ -899,7 +945,8 @@ function fjord(time: THREE.IUniform<number>, seed: number) {
         }
         float raft = sheltered*max(step(112.,world.z),lee);
         if (raft>0.) col = mix(col,vec3(.31,.385,.49),raft*raftIce(world.xz,shore));
-        col = mix(col,vec3(.24,.33,.455),smoothstep(220.,1030.,dist));
+        // Keep the head of the fjord darker than the snow and mist beyond it.
+        col = mix(col,mix(vec3(.24,.33,.455),vec3(.155,.22,.325),smoothstep(520.,1150.,dist)),smoothstep(220.,1030.,dist)*.92);
         gl_FragColor = vec4(pow(col,vec3(2.2)),1.);
         #include <colorspace_fragment>
       }`,
