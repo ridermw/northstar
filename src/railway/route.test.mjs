@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { PerspectiveCamera, Scene, Vector3 } from 'three'
 import { createRailway } from './index.ts'
+import { lamps, STACK_X, STACK_Y } from './train.ts'
 import { BRIDGE_HALF, CAR_OFFSETS, PERIOD, locomotiveDistance, routeLength, sampleTrack, speed, trainPose } from './route.ts'
 
 test('the full consist starts centered on the level viaduct and fits for twelve seconds', () => {
@@ -47,7 +48,7 @@ test('spaced bodies on independent tangents clear each other throughout the circ
   }
 })
 
-test('locomotive, rods and steam are reproduced on seek, wrap and teardown', () => {
+test('locomotive, rods, exhaust and light are reproduced on seek, wrap and teardown', () => {
   const scene = new Scene()
   const part = createRailway({ scene, camera: new PerspectiveCamera(), seed: 1225, clock: { time: 0 } })
   const engine = scene.getObjectByName('Locomotive')
@@ -59,8 +60,8 @@ test('locomotive, rods and steam are reproduced on seek, wrap and teardown', () 
     scene.traverse(node => {
       if (node.isGroup || node.isMesh) state.push(...node.matrixWorld.elements)
       if (node.isInstancedMesh && node.parent === engine) state.push(...node.instanceMatrix.array)
-      if (node.isMesh && node.material.transparent && node.geometry.attributes.color) {
-        state.push(...node.geometry.attributes.position.array, ...node.geometry.attributes.color.array)
+      if (node.isMesh && node.material.transparent) {
+        for (const attribute of Object.values(node.geometry.attributes)) state.push(...attribute.array)
       }
     })
     return state
@@ -71,4 +72,42 @@ test('locomotive, rods and steam are reproduced on seek, wrap and teardown', () 
   assert.deepEqual(snapshot(41.5), bend)
   part.dispose()
   assert.equal(scene.children.length, 0)
+})
+
+test('the plume and lamp stay attached while rail highlights follow the bends', () => {
+  const scene = new Scene()
+  const part = createRailway({ scene, camera: new PerspectiveCamera(), seed: 1225, clock: { time: 0 } })
+  const engine = scene.getObjectByName('Locomotive')
+  const plume = scene.getObjectByName('Chimney exhaust').geometry.attributes.position
+  const beam = scene.getObjectByName('Lamp scattering').geometry.attributes.position
+  const track = scene.getObjectByName('Rail glints').geometry.attributes.position
+  const read = (buffer, i) => new Vector3().fromBufferAttribute(buffer, i)
+  const midpoint = (buffer, i, j) => read(buffer, i).lerp(read(buffer, j), 0.5)
+  const lamp = lamps[0]
+  for (const t of [0, 5, 10, 15, 41.53, 120.12, 180, 250, 359.999]) {
+    part.update(t, 0)
+    scene.updateMatrixWorld()
+    const stack = new Vector3(STACK_X, STACK_Y + 0.3, 0).applyMatrix4(engine.matrixWorld)
+    const lens = new Vector3(lamp.x + lamp.r * 0.6, lamp.y, 0).applyMatrix4(engine.matrixWorld)
+    assert.ok(midpoint(plume, plume.count - 4, plume.count - 2).distanceTo(stack) < 0.0001)
+    assert.ok(midpoint(beam, 0, 2).distanceTo(lens) < 0.0001)
+    const n = track.count / 2
+    for (let i = 0; i < n; i++) {
+      const { position, forward } = sampleTrack(locomotiveDistance(t) + lamp.x + 28 * i / (n - 1))
+      position.y += 0.03
+      assert.ok(midpoint(track, i, i + n).distanceTo(position) < 0.0001)
+      assert.ok(Math.abs(read(track, i).sub(read(track, i + n)).dot(forward)) < 0.0001)
+    }
+  }
+  // At the wrap one emission (two quads) retires, but the other billows
+  // must keep the same atlas tile and advance by only one millisecond.
+  const uv = scene.getObjectByName('Chimney exhaust').geometry.attributes.uv
+  const prior = plume.clone(), priorUV = uv.clone()
+  part.update(0, 0)
+  for (let i = 0; i < plume.count - 12; i++) {
+    assert.ok(read(plume, i).distanceTo(read(prior, i + 8)) < 0.02)
+    assert.equal(uv.getX(i), priorUV.getX(i + 8))
+    assert.equal(uv.getY(i), priorUV.getY(i + 8))
+  }
+  part.dispose()
 })

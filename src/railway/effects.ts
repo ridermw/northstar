@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { lamps, STACK_X, STACK_Y } from './train.ts'
-import { PERIOD, trainPose } from './route.ts'
+import { locomotiveDistance, PERIOD, sampleTrack, trainPose } from './route.ts'
+import { vaporAtlas } from './vapor.ts'
 
 function texture(size: number, paint: (x: number, y: number) => [number, number]) {
   const pixels = new Uint8Array(size * size * 4)
@@ -18,7 +19,7 @@ function texture(size: number, paint: (x: number, y: number) => [number, number]
   return map
 }
 
-function headlight(engine: THREE.Group) {
+function headlight(root: THREE.Group, engine: THREE.Group) {
   const map = texture(128, (x, y) => {
     const radius = Math.hypot(x, y)
     const rays = Math.cos(6 * Math.atan2(y, x)) ** 16
@@ -26,101 +27,168 @@ function headlight(engine: THREE.Group) {
   })
   for (const { x, y, z, r } of lamps) {
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map, color: 0xffac49, blending: THREE.AdditiveBlending, depthWrite: false }))
-    halo.position.set(x + r * 0.49, y, z)
-    halo.scale.setScalar(r * (z === 0 ? 15 : 10))
+    halo.position.set(x + 0.12 + r * 0.34, y, z)
+    halo.scale.setScalar(r * (z === 0 ? 17 : 10))
     engine.add(halo)
   }
-  // A flared pool of light, with two sharp glints at rail gauge. No extra
-  // lights or shadow maps are needed for the rest of the world.
-  const spillMap = texture(128, (u, v) => {
-    const x = (u + 1) / 2, z = v * 4.32
-    const falloff = Math.min(1, x * 7) * (1 - x) ** 1.45
-    const beam = Math.exp(-((z / (1.75 + 2.2 * x)) ** 2))
-    const rail = Math.exp(-625 * (Math.abs(z) - 1.03) ** 2)
-    return [1, (0.69 * beam + 0.54 * rail) * falloff * Math.min(1, (1 - Math.abs(v)) * 5)]
+  // Follow the rails around bends instead of projecting glints onto the snow.
+  const span = 28, segments = 24, width = 3
+  const spillMap = texture(256, (u, v) => {
+    const x = (u + 1) * span / 2, z = v * width
+    const falloff = Math.min(1, x * 0.46) * (1 - (x / span) ** 2) / (1 + (x / 9) ** 2)
+    const beam = Math.exp(-((z / (1.4 + 0.11 * x)) ** 2))
+    const offset = Math.abs(z) - 1.03
+    const rail = Math.exp(-480 * offset ** 2)
+    const marker = Math.exp(-1.4 * offset ** 2 - (x / 4) ** 2)
+    return [1, (0.41 * beam + 0.7 * rail + 0.24 * marker) * falloff * Math.min(1, (1 - Math.abs(v)) * 6)]
   })
-  const spill = new THREE.Mesh(new THREE.PlaneGeometry(24, 8.64), new THREE.MeshBasicMaterial({
-    map: spillMap, color: 0xffb558, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  const spill = new THREE.Mesh(new THREE.PlaneGeometry(span, 2 * width, segments), new THREE.MeshBasicMaterial({
+    map: spillMap, color: 0xffab54, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   }))
-  spill.rotation.x = -Math.PI / 2
-  spill.position.set(18.8, 0.07, 0)
-  engine.add(spill)
-}
-
-function vaporTexture(seed: number) {
-  const noise = new Float32Array(128 * 128)
-  for (let i = 0; i < noise.length; i++) noise[i] = (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
-  const value = (x: number, y: number) => noise[(x & 127) + ((y & 127) << 7)]
-  const smooth = (u: number) => u * u * (3 - 2 * u)
-  function sample(x: number, y: number) {
-    const ix = Math.floor(x), iy = Math.floor(y), u = smooth(x - ix), v = smooth(y - iy)
-    return (1 - v) * ((1 - u) * value(ix, iy) + u * value(ix + 1, iy)) + v * ((1 - u) * value(ix, iy + 1) + u * value(ix + 1, iy + 1))
+  spill.name = 'Rail glints'
+  spill.frustumCulled = false
+  root.add(spill)
+  const strip = spill.geometry.getAttribute('position')
+  return (time: number) => {
+    const start = locomotiveDistance(time) + lamps[0].x
+    for (let i = 0; i <= segments; i++) {
+      const { position: p, forward: f } = sampleTrack(start + i * span / segments)
+      strip.setXYZ(i, p.x + width * f.z, p.y + 0.03, p.z - width * f.x)
+      strip.setXYZ(i + segments + 1, p.x - width * f.z, p.y + 0.03, p.z + width * f.x)
+    }
+    strip.needsUpdate = true
   }
-  return texture(128, (x, y) => {
-    let cloud = 0
-    for (let f = 2; f <= 32; f *= 2) cloud += (sample(x * f + f, y * f) - 0.5) / Math.sqrt(f)
-    const radius = Math.hypot(x, y)
-    const edge = smooth(Math.max(0, Math.min(1, (1 - radius) * 3.8)))
-    const density = smooth(Math.max(0, Math.min(1, (0.85 - radius + cloud * 0.63) * 2.6)))
-    return [0.48 + 0.42 * y + cloud * 0.45, edge * density]
-  })
 }
 
-export function buildEffects(root: THREE.Group, engine: THREE.Group, camera: THREE.Camera, seed: number) {
-  headlight(engine)
-  const frequency = 12, count = 132
+function billboards(root: THREE.Group, camera: THREE.Camera, count: number, map: THREE.DataTexture, additive: boolean) {
   const positions = new THREE.BufferAttribute(new Float32Array(count * 12), 3)
   const color = new THREE.BufferAttribute(new Float32Array(count * 16), 4)
-  const uvs: number[] = [], indices: number[] = []
+  const uvs = new THREE.BufferAttribute(new Float32Array(count * 8), 2)
+  const indices: number[] = []
   for (let i = 0; i < count * 4; i += 4) {
     indices.push(i, i + 1, i + 2, i, i + 2, i + 3)
-    uvs.push(0, 0, 1, 0, 1, 1, 0, 1)
   }
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', positions)
   geometry.setAttribute('color', color)
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+  geometry.setAttribute('uv', uvs)
   geometry.setIndex(indices)
-  const steam = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
-    map: vaporTexture(seed), transparent: true, depthWrite: false, vertexColors: true,
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
+    map, transparent: true, depthWrite: false, vertexColors: true,
+    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
   }))
-  steam.frustumCulled = false
-  root.add(steam)
-  const corner = new THREE.Vector3(), tone = new THREE.Color(), warm = new THREE.Color(0xffe1be), cold = new THREE.Color(0x7885a0)
+  mesh.name = additive ? 'Lamp scattering' : 'Chimney exhaust'
+  mesh.frustumCulled = false
+  root.add(mesh)
+  const corner = new THREE.Vector3()
+  return {
+    set(i: number, p: THREE.Vector3, rx: number, ry: number, angle: number, tone: THREE.Color, alpha: number, tile?: number) {
+      const c = Math.cos(angle), s = Math.sin(angle)
+      for (let j = 0; j < 4; j++) {
+        const u = j === 1 || j === 2 ? 1 : 0, v = j < 2 ? 0 : 1
+        const x = (2 * u - 1) * rx, y = (2 * v - 1) * ry
+        corner.set(c * x - s * y, s * x + c * y, 0).applyQuaternion(camera.quaternion).add(p)
+        const slot = i * 4 + j
+        positions.setXYZ(slot, corner.x, corner.y, corner.z)
+        color.setXYZW(slot, tone.r, tone.g, tone.b, alpha)
+        if (tile === undefined) uvs.setXY(slot, u, v)
+        else uvs.setXY(slot, ((tile & 1) + u) / 2, (((tile >> 1) & 1) + v) / 2)
+      }
+    },
+    flush() { positions.needsUpdate = color.needsUpdate = uvs.needsUpdate = true },
+  }
+}
+
+function scattering(root: THREE.Group, camera: THREE.Camera, seed: number) {
+  const slices = 34, flakes = 112
+  const map = texture(64, (x, y) => [1, Math.max(0, 1 - x * x - y * y) ** 3])
+  const batch = billboards(root, camera, slices + flakes, map, true)
+  const center = new THREE.Vector3(), glow = new THREE.Color(0xffaa45), ice = new THREE.Color(0xffe4bb)
+  const lamp = lamps[0]
   return (time: number) => {
+    const { position: p, forward: f } = trainPose(time)
+    p.addScaledVector(f, lamp.x + lamp.r * 0.6)
+    p.y += lamp.y
+    function place(x: number, y: number, z: number) {
+      center.set(p.x + x * f.x - z * f.z, p.y + y - x * 0.145, p.z + x * f.z + z * f.x)
+    }
+    // Integrate soft cross sections at intervals proportional to beam width.
+    for (let i = 0; i < slices; i++) {
+      const x = 3.4 * (Math.exp(1.9 * i / slices) - 1)
+      const radius = 0.78 + 0.34 * x
+      place(x, 0, 0)
+      batch.set(i, center, radius, radius, 0, glow, 0.067 / (1 + (x / 5.7) ** 2))
+    }
+    const phase = time / PERIOD
+    // 159 traversals of a 14 m cell per lap almost cancel the train's
+    // 2,224 m travel. Fade the flakes at the cell edges before recycling.
+    for (let i = 0; i < flakes; i++) {
+      const h = seed + i * 73.13
+      const x = 14 * ((i * 0.618 + 160 - phase * 159) % 1)
+      const y = 5 * ((i * 0.283 + 92 - phase * 90) % 1) - 2.5
+      const z = 1.85 * Math.sin(h) + 0.24 * Math.cos(phase * 2 * Math.PI * 68 + h)
+      const r = 0.047 + 0.021 * Math.sin(h * 3)
+      const falloff = Math.max(0, 1 - (y * y + z * z) / (0.64 + 0.18 * x) ** 2)
+      const alpha = Math.min(1, x, 14 - x, 2.5 - Math.abs(y), lamp.y + y - x * 0.145) * falloff / (1 + (x / 6) ** 2)
+      place(x, y, z)
+      batch.set(i + slices, center, r, 1.4 * r, -0.36, ice, Math.max(0, alpha))
+    }
+    batch.flush()
+  }
+}
+
+export function buildEffects(root: THREE.Group, engine: THREE.Group, camera: THREE.Camera, seed: number) {
+  const spill = headlight(root, engine), beam = scattering(root, camera, seed)
+  const frequency = 10, count = 132
+  const steam = billboards(root, camera, count * 2 + 1, vaporAtlas(seed), false)
+  const tone = new THREE.Color(), warm = new THREE.Color(0xdda986), cold = new THREE.Color(0x8293b2)
+  return (seconds: number) => {
+    const time = seconds % PERIOD
+    spill(time)
+    beam(time)
     // Reconstruct each puff at its original chimney pose, so even a seek onto
     // a bend has the right exhaust history and does not need a warm-up step.
     const tick = time * frequency, newest = Math.floor(tick)
     for (let i = 0; i < count; i++) {
       const born = newest - count + 1 + i
       const age = (tick - born) / frequency, life = (tick - born) / count
-      const phase = 2 * Math.PI * ((born % (PERIOD * frequency)) / (PERIOD * frequency))
+      // The atlas has four tiles and there are 3,600 births per lap, so the
+      // same clump, rotation and light continue through zero on every seek.
+      const phase = 2 * Math.PI * (born / (PERIOD * frequency))
       const swirl = phase * 827 + seed + age * 0.84
       const pulse = 0.5 + 0.5 * Math.cos(phase * 394 + 0.72 * Math.sin(phase * 155))
       const gust = Math.sin(phase * 96 + seed + age * 0.71)
       const { position: p, forward: f } = trainPose(born / frequency)
+      // Coast through the station with the regulator eased. In the westbound
+      // tailwind slower diffusion would otherwise obscure the platform clock.
+      const draft = 1 - 0.87 * Math.exp(-((p.x / 58) ** 4 + ((p.z + 260) / 35) ** 2))
       p.addScaledVector(f, STACK_X)
       // Entrainment carries the plume west. The circulating lobes widen
       // behind the tender, then unwind and thin over the last coach.
       const roll = Math.sqrt(life) * Math.sin(swirl)
       const billow = phase * 328 + age * 0.64 + 0.68 * gust
       // The jet leaves vertically before the wind catches it.
-      p.addScaledVector(f, 0.98 * (1 - Math.exp(-age * 7)))
+      p.addScaledVector(f, 1.34 * (1 - Math.exp(-age * 6)))
       p.x -= age * (2.8 + 0.21 * gust) + 1.32 * roll
       p.z += age * (0.13 + 0.29 * gust) + 1.12 * roll
-      p.y += STACK_Y + 1.51 * Math.log1p(age * 3.15) + age * 0.43 + Math.sqrt(life) * (1.2 * gust + 1.55 * Math.cos(billow) + pulse)
-      const radius = (0.47 + 1.4 * Math.sqrt(age)) * (0.82 + 0.32 * pulse + 0.16 * Math.cos(billow))
-      const alpha = (0.57 + 0.37 * pulse) * (1 - life ** 2) ** 2 * Math.min(1, age * 14)
-      tone.copy(warm).lerp(cold, 1 - 0.57 * Math.exp(-age * 2.7))
-      const a = 0.63 * Math.sin(swirl) + 0.32 * Math.sin(billow), c = Math.cos(a), s = Math.sin(a)
-      for (let j = 0; j < 4; j++) {
-        const x = (j === 0 || j === 3 ? -1 : 1) * radius * 1.12
-        const y = (j < 2 ? -1 : 1) * radius
-        corner.set(c * x - s * y, s * x + c * y, 0).applyQuaternion(camera.quaternion).add(p)
-        positions.setXYZ(i * 4 + j, corner.x, corner.y, corner.z)
-        color.setXYZW(i * 4 + j, tone.r, tone.g, tone.b, alpha)
-      }
+      p.y += STACK_Y + 1.48 * Math.log1p(age * 3.6) + age * 0.81 + Math.sqrt(life) * (1.2 * gust + 1.55 * Math.cos(billow) + pulse)
+      const radius = (0.58 + 1.79 * age ** 0.64) * (0.81 + 0.31 * pulse + 0.15 * Math.cos(billow))
+      const alpha = draft * (0.57 + 0.38 * pulse) * (1 - life ** 2) ** 4 * Math.min(1, age * 10)
+      tone.copy(cold).lerp(warm, 0.67 * Math.exp(-age * 2.3))
+      const a = 0.42 * Math.sin(swirl) + 0.22 * Math.sin(billow)
+      steam.set(i * 2, p, radius * 1.09, radius, a, tone, alpha, born)
+      const rollRadius = radius * Math.min(0.7, age * 0.65)
+      const lift = Math.cos(swirl)
+      p.y += rollRadius * lift
+      p.z += rollRadius * Math.sin(swirl)
+      tone.multiplyScalar(0.96 + 0.44 * lift)
+      steam.set(i * 2 + 1, p, radius * 0.67, radius * 0.58, -a, tone, alpha * 0.54, born + 2)
     }
-    positions.needsUpdate = color.needsUpdate = true
+    const { position: mouth, forward } = trainPose(time)
+    mouth.addScaledVector(forward, STACK_X)
+    mouth.y += STACK_Y + 0.3
+    tone.copy(cold).lerp(warm, 0.67)
+    steam.set(count * 2, mouth, 0.66, 0.61, 0, tone, 0.63, 0)
+    steam.flush()
   }
 }

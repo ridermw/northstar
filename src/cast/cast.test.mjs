@@ -4,6 +4,7 @@ import * as T from 'three';
 import { spectators } from './placement.ts';
 import { deerX } from './team.ts';
 import { createCast } from './index.ts';
+import { handoff } from './handoff.ts';
 
 const seed = 1225;
 
@@ -107,18 +108,24 @@ test('courier plants each boot on a fixed print, even in reverse', () => {
 test('the handoff camera catches an open-eyed Santa between blinks', () => {
   const { scene, update, dispose } = setup();
   const eyes = scene.getObjectByName('Santa gaze');
+  const courierEyes = scene.getObjectByName('Courier gaze');
   const mitten = scene.getObjectByName('Waving mitten');
   update(57.38, 0);
   assert.ok(eyes.scale.y < .12);
   const wave = mitten.rotation.z;
   update(60, 0);
   assert.equal(eyes.scale.y, 1);
+  assert.equal(courierEyes.scale.y, 1);
   assert.notEqual(mitten.rotation.z, wave);
   const gaze = eyes.getWorldPosition(new T.Vector3());
+  update(60.54, 0);
+  assert.ok(courierEyes.scale.y < .12);
+  assert.equal(eyes.scale.y, 1);
   update(61.26, 0);
   assert.ok(eyes.scale.y < .12);
   update(150, 0);
   assert.deepEqual(eyes.getWorldPosition(new T.Vector3()), gaze);
+  assert.equal(courierEyes.scale.y, 1);
   dispose();
 });
 
@@ -150,6 +157,44 @@ test('courier delivers the parcel without a jump at the glove and repeats the po
   assert.deepEqual(parcel(150), parcel(60));
   assert.ok(parcel(67).distanceTo(position('Courier')) > 2);
   dispose();
+});
+
+test('the parcel has a grip throughout the transfer, clear of faces, curls and sleeves', () => {
+  const court = new T.Group();
+  const material = new T.MeshLambertMaterial();
+  const pose = handoff(court, material);
+  const box = court.getObjectByName('Last parcel');
+  const v = new T.Vector3();
+  // Signed clearance to the rigid paper box, ignoring the soft bow, cord and tag.
+  function clearance(name, side = 0) {
+    const part = court.getObjectByName(name);
+    const points = part.geometry.attributes.position;
+    let nearest = Infinity;
+    for (let i = 0; i < points.count; i++) {
+      if (side * points.getX(i) < 0) continue;
+      v.fromBufferAttribute(points, i).applyMatrix4(part.matrixWorld).sub(box.position);
+      nearest = Math.min(nearest, Math.max(Math.abs(v.x) - .156, Math.abs(v.y) - .118, Math.abs(v.z) - .156));
+    }
+    return nearest;
+  }
+  for (let tick = 53 * 30; tick <= 67 * 30; tick++) {
+    const t = tick / 30;
+    pose(t);
+    court.updateMatrixWorld();
+    for (const part of ['Courier head', 'Santa head', 'Split beard', 'Receiving sleeve', 'Santa']) {
+      const gap = clearance(part);
+      assert.ok(gap > 0, `${part} intersects at ${t}s by ${-gap} m`);
+    }
+    // Allow a centimetre of compression where a wool mitten holds the paper.
+    for (const side of [-1, 1]) {
+      const gap = clearance('Courier sleeves', side);
+      assert.ok(gap > -.01 && (t > 59 || gap < .006), `courier ${side} at ${t}s: ${gap} m`);
+    }
+    const gap = clearance('Parcel glove');
+    assert.ok(gap > -.01 && (t < 59 || gap < .006), `Santa at ${t}s: ${gap} m`);
+  }
+  court.traverse(obj => { if (obj.isMesh) obj.geometry.dispose(); });
+  material.dispose();
 });
 
 test('the courier keeps a boot on the snow; the eight-deer team remains grounded', () => {

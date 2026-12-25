@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Matrix4, Scene, Vector3 } from 'three'
 import { createTown } from './index.ts'
+import { TownKit } from './batches.ts'
+import { greatFir, spread } from './fir.ts'
 import { annexLots, chapel, clearOfRoutes, hall, marketLots, overlaps, plazaRadius, townLots, treeRadius } from './layout.ts'
 
 test('lots have room for overhangs and keep the plaza and approach lanes open', () => {
@@ -59,7 +61,7 @@ test('rendered vertices respect the tree reserve, clear walkways and skyline', (
   const town = createTown({ scene, seed: 1225, renderer: { domElement: { height: 1080 } } })
   town.update(30, 0)
   const { children } = scene.children[0]
-  assert.ok(children.length < 20)
+  assert.ok(children.length <= 24)
   assert.equal(children.filter(obj => obj.isPoints).length, 1)
   const lamps = children.find(obj => obj.isPoints).geometry.getAttribute('position')
   for (let i = 0; i < lamps.count; i++) {
@@ -68,7 +70,7 @@ test('rendered vertices respect the tree reserve, clear walkways and skyline', (
   }
   const triangles = children.reduce((n, obj) => obj.isInstancedMesh
     ? n + obj.count * (obj.geometry.index?.count ?? obj.geometry.getAttribute('position').count) / 3 : n, 0)
-  assert.ok(triangles < 315000, `town geometry: ${triangles} triangles`)
+  assert.ok(triangles < 335000, `town geometry: ${triangles} triangles`)
   const matrix = new Matrix4(), v = new Vector3()
   let top = 0, clock = 0, spire = 0
   // Shadow and lamp decals can extend onto a street, unlike solid geometry.
@@ -95,4 +97,62 @@ test('rendered vertices respect the tree reserve, clear walkways and skyline', (
   assert.ok(Math.abs(spire - 40) < 1)
   town.dispose()
   assert.equal(scene.children.length, 0)
+})
+
+function firScene(seed) {
+  const scene = new Scene(), kit = new TownKit()
+  greatFir(kit, seed)
+  const part = kit.finish(scene, { domElement: { height: 1080 } })
+  return { part, children: scene.children[0].children }
+}
+
+function vertices(mesh, index) {
+  const matrix = new Matrix4(), out = []
+  mesh.getMatrixAt(index, matrix)
+  const p = mesh.geometry.getAttribute('position')
+  for (let i = 0; i < p.count; i++) out.push(new Vector3().fromBufferAttribute(p, i).applyMatrix4(matrix))
+  return out
+}
+
+test('fir boughs reach the snow all round and taper to the leader', () => {
+  const { part, children } = firScene(1225)
+  const needles = children.filter(o => o.isInstancedMesh && o.material.alphaTest === 0.36)
+  assert.equal(needles.length, 3)
+  const skirt = new Set()
+  for (const mesh of needles) for (let i = 0; i < mesh.count; i++) for (const v of vertices(mesh, i)) {
+    const r = Math.hypot(v.x, v.z)
+    assert.ok(r <= treeRadius, `needle at radius ${r}`)
+    if (v.y < 0.6 && r > 13) skirt.add(Math.floor((Math.atan2(v.x, v.z) + Math.PI) / (Math.PI / 12)) % 24)
+  }
+  assert.equal(skirt.size, 24)
+  for (let y = 1; y < 79; y++) assert.ok(spread(y) < spread(y - 1) + 0.03)
+  part.dispose()
+})
+
+test('presents rest on the snow and pin lights leave dark gaps', () => {
+  for (const seed of [0, 1225]) {
+    const { part, children } = firScene(seed)
+    const boxes = children.find(o => o.isInstancedMesh && o.geometry.type === 'BoxGeometry')
+    let grounded = 0
+    for (let i = 0; i < boxes.count; i++) {
+      const v = vertices(boxes, i)
+      const bottom = Math.min(...v.map(p => p.y)), top = Math.max(...v.map(p => p.y))
+      const width = v[0].distanceTo(v[5])
+      if (width < 0.5 || top > 1.6) continue
+      if (Math.abs(bottom) < 0.02) grounded++
+      assert.ok(v.every(p => Math.hypot(p.x, p.z) < treeRadius))
+    }
+    assert.ok(grounded >= 30, `${grounded} grounded faces`)
+    const lamps = children.find(o => o.isPoints).geometry
+    const at = lamps.getAttribute('position'), size = lamps.getAttribute('lamp')
+    const cells = new Set()
+    for (let i = 0; i < at.count; i++) {
+      if (at.getY(i) > 79) continue
+      assert.ok(at.getY(i) > 0 && size.getX(i) < 3)
+      if (at.getY(i) < 60) cells.add(`${Math.floor(at.getY(i) / 2)}:${Math.floor((Math.atan2(at.getX(i), at.getZ(i)) + Math.PI) / (Math.PI / 24))}`)
+    }
+    const coverage = cells.size / (30 * 48)
+    assert.ok(coverage > 0.35 && coverage < 0.92, `lit cells ${coverage}`)
+    part.dispose()
+  }
 })

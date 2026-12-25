@@ -95,19 +95,26 @@ function lightMaterial(time: T.IUniform<number>) {
       uniform float time;
       attribute vec3 lamp;
       varying vec4 light;
+      varying float pixels;
       void main() {
         vec4 p = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * p;
         float depth = max(0.1, -p.z);
         float size = abs(lamp.x) * height * 0.5 * projectionMatrix[1][1] / depth;
-        float minimum = lamp.z > 0.5 ? mix(2.75, 7.5, smoothstep(1.6, 6.4, lamp.x)) : 3.5;
-        float maximum = lamp.z > 0.5 && lamp.x < 10.0 ? 112.0 : 180.0;
-        gl_PointSize = clamp(size, lamp.x > 0.0 ? minimum : 1.0, maximum);
+        // Strings stay legible from the ridge; loose pin lights fall away first.
+        float strand = lamp.z > 0.5 ? smoothstep(1.7, 2.0, lamp.x) : 0.0;
+        float minimum = lamp.z > 0.5 ? mix(2.6, 3.8 + 1.8 * smoothstep(2.5, 2.7, lamp.x), strand) : 3.5;
+        float maximum = lamp.z > 0.5 && lamp.x < 10.0 ? 64.0 : 180.0;
+        pixels = clamp(size, lamp.x > 0.0 ? minimum : 1.0, maximum);
+        gl_PointSize = pixels;
         float flicker = lamp.x < 0.0 ? 1.0 : 0.94 + 0.12 * sin(time * 2.1 + lamp.y * 80.0);
         light = vec4(lamp.x, lamp.y, flicker * (1.0 - smoothstep(340.0, 1080.0, depth)), lamp.z);
+        // Bulbs smaller than a pixel dim instead of merging into solid bands.
+        if (lamp.z > 0.5 && lamp.x < 10.0) light.z *= mix(clamp(size / minimum, 0.5, 1.0), 1.0, strand);
       }`,
     fragmentShader: `
       varying vec4 light;
+      varying float pixels;
       void main() {
         vec2 uv = abs(gl_PointCoord * 2.0 - 1.0);
         float r = length(uv);
@@ -118,13 +125,11 @@ function lightMaterial(time: T.IUniform<number>) {
         if (light.x < 0.0) {
           rgb *= 0.36;
         } else if (light.w > 0.5 && light.x < 10.0) {
-          float accent = smoothstep(2.4, 5.4, light.x);
-          vec3 wick = vec3(1.0, 0.68 + 0.2 * light.y, 0.27 + 0.23 * light.y);
-          float core = 1.0 - smoothstep(0.03, mix(0.34, 0.15, accent), r);
-          rgb = wick * core + vec3(1.0, 0.49, 0.14) * halo * (0.24 + 0.45 * accent);
-          if (light.x > 3.0) {
-            rgb += accent * wick * exp(-min(uv.x, uv.y) * 38.0) * halo * 0.9;
-          }
+          // Champagne pin light: a hard filament and a restrained halo.
+          vec3 wick = vec3(1.0, 0.7 + 0.12 * light.y, 0.27 + 0.2 * light.y);
+          float bulb = max(0.13, 1.25 / pixels);
+          rgb = wick * (1.0 - smoothstep(bulb * 0.55, bulb, r));
+          rgb += vec3(1.0, 0.53, 0.15) * halo * 0.5;
         } else {
           rgb += vec3(1.0, 0.89, 0.63) * (1.0 - smoothstep(0.045, 0.24, r));
           if (light.x > 10.0) {
@@ -212,6 +217,7 @@ export class TownKit {
         }
         for (const mat of new Set(meshes.map(mesh => mesh.material))) {
           if ('map' in mat && mat.map instanceof T.Texture) mat.map.dispose()
+          if ('emissiveMap' in mat && mat.emissiveMap instanceof T.Texture) mat.emissiveMap.dispose()
           mat.dispose()
         }
         geometry.dispose()

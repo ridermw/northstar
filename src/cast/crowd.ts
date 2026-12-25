@@ -57,10 +57,10 @@ function silhouette(style: number, tip: Point, knit: boolean) {
   return m.geometry();
 }
 
-export function elf(style: number, level: number, courierHead?: Model) {
+export function elf(style: number, level: number) {
   const [coat, cap, scarf, face, hair] = outfits[style];
   const m = new Model(), close = level === 0, far = level === 2;
-  const head = courierHead ?? m;
+  const head = m;
   const n = close ? 10 : 6;
   const knit = style === 2 || style === 5 || style === 7;
   const bend = (style % 2 ? -1 : 1) * (.056 + (style % 3) * .085);
@@ -104,19 +104,17 @@ export function elf(style: number, level: number, courierHead?: Model) {
     band(head, cap, n, 1.006, .22, 1.019, .221);
   }
   for (const s of [-1, 1]) {
-    if (!courierHead) {
-      m.rod(leather, [.086 * s, .052, 0], [.08 * s, .33, 0], .066, .072, close ? 7 : 4, true);
-      if (close) {
-        m.ball(leather, [.09 * s, .071, .035], .08, .067, .125, 8);
-        m.add(new T.CylinderGeometry(.079, .08, .034, 8).scale(1, 1, 1.56).translate(.09 * s, .017, .035), 0x211722);
-      } else m.box(leather, [.09 * s, .061, .026], .145, .122, .19);
-      if (style !== 5) {
-        const shoulder: Point = [.137 * s, .683, 0];
-        const lifts = greetingSide(style) === s;
-        const hand: Point = lifts ? [.223 * s, .742, .105] : [.239 * s, .445 + (style % 3) * .074, .12];
-        m.rod(coat, shoulder, hand, .085, .06, close ? 8 : 4, true);
-        m.ball(lifts ? coat : scarf, hand, .071, .082, .069, close ? 7 : 4);
-      }
+    m.rod(leather, [.086 * s, .052, 0], [.08 * s, .33, 0], .066, .072, close ? 7 : 4, true);
+    if (close) {
+      m.ball(leather, [.09 * s, .071, .035], .08, .067, .125, 8);
+      m.add(new T.CylinderGeometry(.079, .08, .034, 8).scale(1, 1, 1.56).translate(.09 * s, .017, .035), 0x211722);
+    } else m.box(leather, [.09 * s, .061, .026], .145, .122, .19);
+    if (style !== 5) {
+      const shoulder: Point = [.137 * s, .683, 0];
+      const lifts = greetingSide(style) === s;
+      const hand: Point = lifts ? [.223 * s, .742, .105] : [.239 * s, .445 + (style % 3) * .074, .12];
+      m.rod(coat, shoulder, hand, .085, .06, close ? 8 : 4, true);
+      m.ball(lifts ? coat : scarf, hand, .071, .082, .069, close ? 7 : 4);
     }
     if (close) {
       m.ball(coat, [.137 * s, .683, 0], .08);
@@ -139,16 +137,6 @@ export function elf(style: number, level: number, courierHead?: Model) {
       }
     }
   }
-  if (courierHead) {
-    m.curve(0x87452a, .024, [.116, .712, .105], [0, .592, .195], [-.134, .477, .153], [-.196, .397, -.012]);
-    m.box(0x8f4629, [-.216, .407, -.066], .118, .191, .23);
-    m.box(0xb66937, [-.273, .441, -.066], .021, .113, .224);
-    m.ball(0xffbe4c, [-.285, .425, -.066], .023);
-    head.curve(0xffe4ad, .009, [-.23, .946, .016], [-.213, .876, .027], [-.19, .904, .025]);
-    head.ball(0xffcc44, [-.221, .875, .026], .018);
-    head.curve(0xffd183, .005, [-.013, 1.042, .199], [-.075, 1.154, .118], tip);
-    for (const side of [-1, 1]) head.ball(0xfff8da, [.069 * side - .005, .924, .173], .006, .006, .006, 5);
-  }
   return m.geometry();
 }
 
@@ -164,22 +152,6 @@ function cocoa() {
   m.rod(0xffead1, [0, -.015, .246], [0, .005, .246], .071);
   m.ball(0x643c2c, [0, .005, .246], .055, .008, .055, 6);
   return m.geometry();
-}
-
-export function courierArms() {
-  const [coat, , scarf] = outfits[1];
-  const sleeves = new Model();
-  for (const s of [-1, 1]) {
-    const hand: Point = [.173 * s, .087, .335];
-    const elbow: Point = [.207 * s, -.049, .153];
-    sleeves.rod(coat, [.137 * s, 0, 0], elbow, .085, .069);
-    sleeves.ball(coat, elbow, .072);
-    sleeves.rod(coat, elbow, hand, .068, .058);
-    sleeves.rod(0xffe5b1, [.189 * s, .016, .247], [.18 * s, .041, .281], .066, .065);
-    sleeves.ball(scarf, hand, .065, .071, .079);
-    sleeves.ball(scarf, [.139 * s, .105, .29], .038);
-  }
-  return sleeves.geometry();
 }
 
 export function crowd(root: T.Group, seed: number, material: T.Material) {

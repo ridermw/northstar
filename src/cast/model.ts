@@ -7,10 +7,18 @@ export type Point = [number, number, number];
 export class Model {
   private pieces: T.BufferGeometry[] = [];
 
-  add(g: T.BufferGeometry, color: number) {
+  add(g: T.BufferGeometry, color: number, light?: number[]) {
     const c = new T.Color(color);
     const rgb = new Float32Array(g.getAttribute('position').count * 3);
-    for (let i = 0; i < rgb.length; i += 3) c.toArray(rgb, i);
+    for (let i = 0; i < rgb.length; i += 3) {
+      c.toArray(rgb, i);
+      if (light) {
+        const shade = light[i / 3];
+        rgb[i] *= shade;
+        rgb[i + 1] *= shade;
+        rgb[i + 2] *= shade;
+      }
+    }
     g.setAttribute('color', new T.BufferAttribute(rgb, 3));
     g.deleteAttribute('uv');
     this.pieces.push(g);
