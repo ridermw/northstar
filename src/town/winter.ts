@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { Batch, Frame, TownKit, texture } from './batches.ts'
+import type { Contact } from './fir.ts'
 import { randomStream } from './layout.ts'
 
 // A rounded rectangle gives the snow a tighter occlusion gradient at the
@@ -19,22 +20,6 @@ function groundPatch(warm: boolean) {
     blending: warm ? T.AdditiveBlending : T.NormalBlending,
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   })
-}
-
-function snowbank() {
-  const vertices = [-0.09, 1, 0.09], indices = []
-  for (let i = 0; i < 8; i++) {
-    const a = i * Math.PI / 4
-    const x = Math.cos(a), z = Math.sin(a)
-    vertices.push(0.29 * x, 0.61 + 0.13 * Math.sin(3 * a), 0.32 * z, 0.5 * x, -0.18, 0.5 * z)
-    const j = 1 + 2 * i, k = 1 + 2 * ((i + 1) % 8)
-    indices.push(0, k, j, j, k, j + 1, k, k + 1, j + 1)
-  }
-  const geo = new T.BufferGeometry()
-  geo.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
-  geo.setIndex(indices)
-  geo.computeVertexNormals()
-  return geo
 }
 
 function chimneySmoke(time: T.IUniform<number>) {
@@ -80,7 +65,7 @@ export class Winter {
     this.random = randomStream(seed + 638)
     this.shadow = kit.batch(new T.PlaneGeometry().rotateX(-Math.PI / 2), groundPatch(false))
     this.pool = kit.batch(new T.PlaneGeometry().rotateX(-Math.PI / 2), groundPatch(true))
-    this.bank = kit.batch(snowbank())
+    this.bank = kit.banks
     this.smoke = kit.batch(new T.PlaneGeometry(), chimneySmoke(kit.time))
   }
 
@@ -98,6 +83,16 @@ export class Winter {
           width * 0.38, 0.37 + this.random() * 0.63, 1.4 + this.random() * 1.2)
       }
     }
+  }
+
+  // Parcels and the low boughs reuse the foundation batch. Overlapping lobes
+  // keep the tree's edge irregular and leave the open snow beyond it clear.
+  shelter(contacts: Contact[]) {
+    for (let i = 0; i < 17; i++) {
+      const a = i * 2 * Math.PI / 17 + 0.2 * Math.sin(i * 5), r = 11.6 + 0.8 * Math.sin(i * 3)
+      this.shadow.add(0x172440, Math.sin(a) * r, 0.024, Math.cos(a) * r, 8.4, 1, 10.2, a)
+    }
+    for (const { x, z, w, d, yaw } of contacts) this.shadow.add(0x070d1c, x, 0.028, z, w * 2.1, 1, d * 2.1, yaw)
   }
 
   // The moon is high in the north-west. A second, wider penumbra reaches

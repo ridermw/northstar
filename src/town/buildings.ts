@@ -1,10 +1,12 @@
 import * as T from 'three'
 import { Batch, Frame, TownKit, openBox, texture, winterRoof } from './batches.ts'
+import { physical } from './finish.ts'
+import type { Contact } from './fir.ts'
 import { annexLots, marketLots, randomStream, townLots } from './layout.ts'
 import { Winter } from './winter.ts'
 
 const snow = 0xf1f6ff, oak = 0x4e3028, slate = 0x29364b, brass = 0xeeb65b
-const stucco = [0xd6ad85, 0xbd805d, 0x9d5141, 0xa7a199, 0xa98664, 0xceba9e, 0x526969, 0x714638, 0x854537]
+const stucco = [0xa98a6c, 0x8f6650, 0x78443a, 0x85827d, 0x846a52, 0xa6967f, 0x46595a, 0x5b3d34, 0x6b3d34]
 const shutters = [0x7a2427, 0x255345, 0x52413b, 0x274257]
 const glass = [0xffb460, 0xffcf81, 0xffe3ad, 0xf68742, 0xec9d5b, 0xb96536, 0x8f5437, 0xe18a47]
 const roofTints = [0xadbdd8, 0xcbd8ea, 0xdce7f6, 0xe9efff, 0x97a9bf, 0x8c9bb2]
@@ -42,8 +44,8 @@ function litRooms() {
         float lamp = 1.0 - smoothstep(0.0, 0.62, length((vMapUv - vec2(0.28 + 0.44 * room.y, 0.36)) * vec2(0.8, 1.0)));
         float blind = step(0.62, room.y) * smoothstep(-0.01, 0.01, vMapUv.y - 0.35 - 0.5 * room.x);
         float close = (0.62 + 0.85 * lamp) * (1.0 - 0.52 * blind);
-        float distant = 0.7 + 3.1 * room.x * room.x;
-        diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(close), distant * vec3(1.0, 0.88, 0.66), far), lit);`)
+        float distant = 0.42 + 3.5 * room.x * room.x * room.x + 0.5 * room.y;
+        diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(close), distant * vec3(1.0, 0.94, 0.74), far), lit);`)
   }
   return material
 }
@@ -107,6 +109,8 @@ function roof(f: Frame, gables: Batch, width: number, depth: number, eave: numbe
     slope.put(gables, color, 0, eave, 0, run, rise, depth)
     slope.put(f.kit.roofs, tint, half / 2, eave + rise - half * rise / run / 2 + 0.16, 0,
       half / Math.cos(angle) + 0.35, 0.66, depth + overhang * 2 + 0.09, -angle)
+    if (depth > 5) slope.at(half + 0.17, eave - overhang * rise / run - 0.22, 0, Math.PI / 2)
+      .put(f.kit.ice, 0xffffff, 0, 0, 0, depth + overhang * 2, 0.72, 1)
   }
 }
 
@@ -166,11 +170,15 @@ function street(f: Frame, gables: Batch, hips: Batch, panes: Batch, bricks: Batc
   const nearWater = z > 69
   const cottage = nearWater && random() < (z > 88 ? 0.37 : 0.14)
   const hipped = !factory && !cottage && random() < (nearWater ? 0.29 : 0.2)
-  const floors = cottage ? 1 : nearWater ? (Math.abs(x) < 55 || random() < 0.6 ? 2 : 3)
-    : factory ? 3 + Math.floor(random() * 2) : 2 + Math.floor(2.29 * random())
-  const level = 3.14 + random() * 0.84
-  // Leave clear sky around the church needle on the opening sightline.
+  // Neighbourhoods rise and fall together, so rooflines form clusters. The backdrop to the church needle keeps its low profile.
   const steepleBackdrop = z < 0 && x > 70 && x < 117
+  const cluster = steepleBackdrop || Math.abs(z) < 25 ? 0 : z < 0
+    ? Math.sin(x / 19 + 0.8) + 0.8 * Math.sin(z / 13 - x / 37)
+    : Math.sin(x / 13.5 + z / 29) + 0.7 * Math.sin(z / 11 - x / 23)
+  const storeys = cottage ? 1 : nearWater ? (Math.abs(x) < 55 || random() < 0.6 ? 2 : 3)
+    : factory ? 3 + Math.floor(random() * 2) : 2 + Math.floor(2.29 * random())
+  const floors = Math.max(2 - Number(cottage), storeys + (cluster > 0.75 ? 1 : cluster < -0.75 ? -1 : 0))
+  const level = (3.14 + random() * 0.84) * (1 + 0.07 * cluster)
   const h = level * floors + 0.54
   const span = Math.min(w, d)
   const rise = hipped ? span * (0.33 + random() * 0.32)
@@ -178,13 +186,15 @@ function street(f: Frame, gables: Batch, hips: Batch, panes: Batch, bricks: Batc
   const tint = roofTints[Math.floor(random() * roofTints.length)]
   const paint = shutters[Math.floor(random() * shutters.length)]
   const stone = hipped || factory || random() < 0.25
-  const wall = stone ? (random() < 0.6 ? 0xb7553c : 0x95503c) : stucco[Math.floor(random() * stucco.length)]
+  const wall = stone ? (random() < 0.6 ? 0x8f4a39 : 0x744237) : stucco[Math.floor(random() * stucco.length)]
   const wood = stone ? 0x73392f : oak
   const shop = !factory && !cottage && trim() < 0.41
   const dark = 0.06 + random() ** 1.7 * 0.5
   const glassHeight = level * (stone ? 0.66 : 0.42 + trim() * 0.18)
   winter.foundation(f, w, d)
   winter.moonShadow(f, w, d, h + rise * 0.6)
+  // A long faint pool joins the doorsteps into a lit street.
+  winter.spill(f, (craft() - 0.5) * w * 0.5, d / 2 + 3.2, w * (1.9 + craft()), 12 + craft() * 5, 0xe0853a)
   winter.spill(f, 0, d / 2 + 0.74, shop ? 12 : 7.2, shop ? 13 : 9.4)
   f.put(stone ? bricks : f.kit.boxes, wall, 0, h / 2, 0, w, h, d)
   f.box(0x685855, 0, 0.37, 0, w + 0.32, 0.74, d + 0.28)
@@ -246,6 +256,11 @@ function street(f: Frame, gables: Batch, hips: Batch, panes: Batch, bricks: Batc
       winter.wash(flank, along, 1.7, 5.2, 5.4, glow < 0.2 ? 0x9a5526 : 0x55301a)
     }
     if (craft() < 0.5) winter.wash(front, (craft() - 0.5) * w * 0.5, h - 1.3, w * 0.8, 3.2, 0x5e3419)
+    // Exposed rafter tails give the nearer eaves a scale you can count.
+    if (!hipped && Math.hypot(x, z - 40) < 95) {
+      const tails = Math.round(d / 1.7)
+      for (let j = 0; j < tails; j++) flank.box(wood, ((j + 0.5) / tails - 0.5) * d, h - 0.36, 0.42, 0.15, 0.2, 0.62)
+    }
     if (!hipped && trim() < 0.37) {
       flank.box(tint, 0, h - 0.53, 0.49, d + 1.03, 0.17, 0.34)
       for (let j = -1; j <= 1; j++) {
@@ -409,13 +424,38 @@ function lanternTower(f: Frame, bricks: Batch, panes: Batch) {
   f.light(0, 35.85, 0, 3.24)
 }
 
+// Two crossed prisms make an octagonal stair turret from the shared brick box.
+function turret(f: Frame, bricks: Batch, panes: Batch, winter: Winter) {
+  for (const yaw of [0, Math.PI / 4]) {
+    const shaft = f.at(0, 0, 0, yaw)
+    shaft.put(bricks, 0xa98d70, 0, 11.9, 0, 3.5, 23.8, 3.5)
+    for (const y of [9.7, 19.1, 23.8]) shaft.box(0x80624b, 0, y, 0, 3.85, 0.42, 3.85)
+    shaft.box(0xd3e1f8, 0, 24.1, 0, 3.98, 0.2, 3.98)
+  }
+  for (let i = 0; i < 4; i++) {
+    const face = f.at(0, 0, 0, i * Math.PI / 2).at(0, 0, 1.75)
+    for (const y of [6.4, 13.8, 21.4]) face.put(panes, y > 20 ? 0xffc062 : 0xc87c43, 0, y, 0.12, 1.02, 2.5, 1)
+    face.light(0, 21.4, 0.3, -5)
+  }
+  f.put(f.kit.needles, 0x9fb0c4, 0, 25.1, 0, 5.5, 2.1, 5.5)
+  f.put(f.kit.needles, 0x294247, 0, 28.6, 0, 4.1, 8.4, 4.1)
+  f.box(brass, 0, 33.2, 0, 0.1, 1.5, 0.1)
+  f.light(0, 33.8, 0, 2.6)
+  winter.spill(f, 0, 0, 9, 9, 0x8d5427)
+}
+
 function clockHall(kit: TownKit, gables: Batch, panes: Batch, bricks: Batch, winter: Winter, random: () => number) {
   const hall = new Frame(kit, -90, 0, -14)
   winter.foundation(hall, 28, 12)
   winter.moonShadow(hall, 28, 12, 24)
   const rim = kit.batch(new T.CircleGeometry(0.5, 40), new T.MeshBasicMaterial())
-  hall.put(bricks, 0xd2b38c, 0, 9.94, 0, 28, 19.88, 12)
-  roof(hall.at(0, 0, 0, Math.PI / 2), gables, 12, 28, 19.88, 7.65, 0xb58864, 0.56, 0x9fadc2)
+  hall.put(bricks, 0xb99d7c, 0, 9.94, 0, 28, 19.88, 12)
+  // Steep copper-and-snow roof, twin corner turrets and a cresting: the outline
+  // of a grand northern hotel, distinct from the square clock tower beside it.
+  roof(hall.at(0, 0, 0, Math.PI / 2), gables, 12, 28, 19.88, 10.6, 0x9a7658, 0.56, 0x9fadc2)
+  hall.box(0x263c40, 0, 30.86, 0, 25, 0.5, 0.42)
+  for (let i = -6; i <= 6; i++) hall.box(i % 3 ? 0x3e5a59 : brass, i * 1.94, 31.45, 0, 0.13, i % 3 ? 0.9 : 1.7, 0.13)
+  for (const [x, z] of [[12.1, 5.7], [12.1, -5.7], [-12.1, -5.7]]) turret(hall.at(x, 0, z), bricks, panes, winter)
   lanternTower(hall.at(-12.74, 0, 4.86), bricks, panes)
   for (const sign of [-1, 1]) {
     const face = hall.at(0, 0, sign * 6, sign === 1 ? 0 : Math.PI)
@@ -443,7 +483,7 @@ function clockHall(kit: TownKit, gables: Batch, panes: Batch, bricks: Batch, win
     for (let floor = 1; floor <= 4; floor++) face.box(0xac886a, 0, 4.7 * floor + 0.22, 0, 28.5, 0.38, 0.87)
     const pediment = face.at(0, 19.56, -1.49)
     pediment.box(0xb28762, 0, 1.11, 0, 8, 2.22, 4.91)
-    roof(pediment, gables, 8, 4.91, 2.22, 6.52, 0xce9d71, 0.46, 0xb9c6db)
+    roof(pediment, gables, 8, 4.91, 2.22, 8.4, 0xb08a66, 0.46, 0xb9c6db)
     const rose = pediment.at(0, 3.46, 2.55)
     rose.put(rim, 0x382d26, 0, 0, 0, 3.96, 3.96, 1)
     rose.put(rim, 0xf9b35c, 0, 0, 0.05, 3.38, 3.38, 1)
@@ -613,12 +653,13 @@ function marketHut(f: Frame, gables: Batch, panes: Batch, awning: Batch, winter:
   }
 }
 
-export function oldTown(kit: TownKit, seed: number) {
+export function oldTown(kit: TownKit, seed: number, contacts: Contact[] = []) {
   const random = randomStream(seed + 47)
   const trim = randomStream(seed + 112)
   const craft = randomStream(seed + 905)
   const winter = new Winter(kit, seed)
-  const gables = kit.batch(gableEnds())
+  winter.shelter(contacts)
+  const gables = kit.batch(gableEnds(), physical('gable'))
   const hips = hipRoof(kit)
   const panes = kit.batch(new T.PlaneGeometry(), litRooms())
   const bricks = kit.batch(openBox(), new T.MeshLambertMaterial({ map: masonry(seed) }))

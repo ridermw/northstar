@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as T from 'three';
 import { spectators } from './placement.ts';
+import { crowd } from './crowd.ts';
 import { deerX } from './team.ts';
 import { createCast } from './index.ts';
 import { handoff } from './handoff.ts';
@@ -22,10 +23,52 @@ test('seeded crowd preserves footprints, clear paths and sleigh access', () => {
     assert.ok(Math.abs(p.x) >= 3.5 && Math.abs(p.z) >= 3.5);
     assert.ok(p.x < -4.5 || p.x > 17.5 || p.z < 24 || p.z > 32.5);
     for (let j = 0; j < i; j++) {
-      min2 = Math.min(min2, (p.x - people[j].x) ** 2 + (p.z - people[j].z) ** 2);
+      const d2 = (p.x - people[j].x) ** 2 + (p.z - people[j].z) ** 2;
+      if (d2 < 1.44) assert.notEqual(p.style, people[j].style);
+      min2 = Math.min(min2, d2);
     }
   }
   assert.ok(min2 >= 1, `minimum spacing ${Math.sqrt(min2)} m`);
+});
+
+test('a few households wave while others turn to the handoff or continue chatting', () => {
+  const root = new T.Group();
+  const cloth = new T.MeshLambertMaterial({ vertexColors: true });
+  const audience = crowd(root, seed, cloth);
+  const camera = new T.PerspectiveCamera(112, 16 / 9, .1, 400);
+  camera.position.set(0, 4, 49);
+  camera.lookAt(0, 1, 28);
+  const matrix = new T.Matrix4();
+  function count(t) {
+    audience.update(t, camera);
+    let looking = 0, raised = 0, nearby = 0, greeters = 0;
+    const glances = new Set();
+    for (const mesh of root.children) {
+      const pose = mesh.geometry.attributes.portrait;
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, matrix);
+        const e = matrix.elements;
+        if (mesh.name.startsWith('Waving')) {
+          greeters++;
+          if (e[5] > .5) raised++;
+        }
+        if (!mesh.name.match(/Spectators .*LOD [01]$/) || Math.hypot(e[12], e[14] - 28) > 18) continue;
+        const target = Math.atan2(-.67 - e[12], 28.33 - e[14]);
+        const facing = Math.atan2(e[8], e[10]) + pose.getX(i);
+        if (Math.cos(facing - target) > .96) looking++;
+        nearby++;
+        glances.add(pose.getX(i));
+      }
+    }
+    return { nearby, looking, raised, greeters, unique: glances.size };
+  }
+  const before = count(45), delivery = count(60), after = count(66);
+  assert.ok(delivery.looking > 2 * Math.max(before.looking, after.looking));
+  assert.ok(delivery.looking < .8 * delivery.nearby && delivery.unique > .5 * delivery.nearby);
+  assert.ok(delivery.raised > 2 * before.raised && delivery.raised < delivery.greeters / 2);
+  assert.deepEqual(count(60), delivery);
+  for (const mesh of root.children) { mesh.dispose(); mesh.geometry.dispose(); }
+  cloth.dispose();
 });
 
 test('irregular gatherings leave pockets of open snow inside the audience', () => {
@@ -64,14 +107,14 @@ test('one identity and outfit survive all LOD transitions and seeking', () => {
     batch.getMatrixAt(0, matrix);
     assert.ok(Math.abs(matrix.elements[12] - p.x) < .00001);
     assert.ok(Math.abs(matrix.elements[14] - p.z) < .00001);
-    return [...matrix.toArray(), ...batch.instanceColor.array.slice(0, 3)];
+    return [...matrix.toArray(), ...batch.instanceColor.array.slice(0, 3), ...batch.geometry.attributes.portrait.array.slice(2, 4)];
   }
   const near = pose(4, 0, 60);
   assert.deepEqual(pose(16, 1, 60), near);
   assert.deepEqual(pose(40, 2, 60), near);
   const skyline = pose(95, 3, 60);
   // Only the silhouette turns to the camera. Its height, dye and soles persist.
-  for (const i of [5, 12, 13, 14, 16, 17, 18]) assert.equal(skyline[i], near[i]);
+  for (const i of [5, 12, 13, 14, 16, 17, 18, 19, 20]) assert.equal(skyline[i], near[i]);
   for (let style = 0; style < 8; style++) {
     const batch = scene.getObjectByName(`Spectators ${style} LOD 3`);
     assert.ok(batch.geometry.index.count / 3 <= 12);
@@ -172,6 +215,9 @@ test('the handoff camera catches an open-eyed Santa between blinks', () => {
   assert.equal(courierEyes.scale.y, 1);
   assert.notEqual(mitten.rotation.z, wave);
   const gaze = eyes.getWorldPosition(new T.Vector3());
+  const hand = () => mitten.localToWorld(new T.Vector3(0, .459, .082));
+  const thanks = hand();
+  assert.ok(thanks.x > .12 && thanks.x < .26 && thanks.y > 1.15 && thanks.z > 28.38);
   update(60.54, 0);
   assert.ok(courierEyes.scale.y < .12);
   assert.equal(eyes.scale.y, 1);
@@ -179,6 +225,7 @@ test('the handoff camera catches an open-eyed Santa between blinks', () => {
   assert.ok(eyes.scale.y < .12);
   update(150, 0);
   assert.deepEqual(eyes.getWorldPosition(new T.Vector3()), gaze);
+  assert.deepEqual(hand(), thanks);
   assert.equal(courierEyes.scale.y, 1);
   dispose();
 });
@@ -357,4 +404,52 @@ test('the wheel pair turns independently above planted runners and hooves', () =
   update(66, 0);
   assert.equal(near.rotation.y, pose);
   dispose();
+});
+
+test('the wheel pair can look back without crossing antlers, while ears and breath reproduce after seeking', () => {
+  const { scene, camera, update, dispose } = setup();
+  camera.position.set(4, 6, 38);
+  camera.lookAt(3, 2.3, 26);
+  const breath = scene.getObjectByName('Winter breath');
+  const ears = scene.getObjectByName('Listening ears');
+  const heads = [0, 4].map(i => scene.getObjectByName(`Reindeer ${i}`));
+  const v = new T.Vector3();
+  assert.equal(ears.count, 16);
+  function pose(t) {
+    update(t, 0);
+    return {
+      heads: heads.map(head => head.matrix.toArray()),
+      ears: ears.instanceMatrix.array.slice(),
+      clouds: breath.instanceMatrix.array.slice(0, breath.count * 16),
+      alpha: breath.geometry.attributes.density.array.slice(0, breath.count),
+    };
+  }
+  const look = pose(66);
+  assert.ok(look.alpha.length > 0 && look.alpha.every(a => a >= 0 && a < .36));
+  assert.ok(new Set(look.alpha).size > 4);
+  const listening = pose(60);
+  assert.notDeepEqual(look.ears, listening.ears);
+  assert.notDeepEqual(look.clouds, listening.clouds);
+  for (let tick = 630; tick <= 690; tick++) {
+    update(tick / 10, 0);
+    let far = -Infinity, near = Infinity;
+    for (const head of heads) {
+      const p = head.geometry.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        if (p.getY(i) < .29) continue;
+        const z = v.fromBufferAttribute(p, i).applyMatrix4(head.matrix).z;
+        if (head === heads[0]) far = Math.max(far, z);
+        else near = Math.min(near, z);
+      }
+    }
+    assert.ok(near - far > .04, `wheel pair antler gap ${near - far} at ${tick / 10}`);
+  }
+  assert.deepEqual(pose(156), look);
+  camera.position.z = 130;
+  update(66, 0);
+  assert.equal(breath.visible, false);
+  let released = false;
+  breath.material.addEventListener('dispose', () => { released = true; });
+  dispose();
+  assert.ok(released);
 });

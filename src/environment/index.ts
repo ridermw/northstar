@@ -1,5 +1,7 @@
 import * as THREE from 'three'
 import type { Context, Part } from '../core/types'
+import { surface } from '../materials.ts'
+import { inletDistance } from '../coast.ts'
 import { riverbank } from '../valley/land.ts'
 import { docks, landing } from '../valley/harbor.ts'
 import { boughAtlas, snowySpruce } from './boughs.ts'
@@ -36,7 +38,12 @@ function noise(x: number, z: number, seed: number) {
     mix(hash(i, j+1, seed), hash(i+1, j+1, seed), u), v)
 }
 
+// The north-east cove cuts a short beach into the level town.
 function shore(x: number, z: number, seed: number) {
+  return Math.min(townShore(x,z,seed), mix(0,-12,fade(0,6,inletDistance(x,z))))
+}
+
+function townShore(x: number, z: number, seed: number) {
   const d = Math.hypot(Math.max(0, Math.abs(x)-190), Math.max(0, Math.abs(z+5)-120))
   if (!d) return 0
   // The south quay has a built retaining wall and stairs dropping to the fishing piers.
@@ -87,26 +94,57 @@ function drift(x: number, z: number, seed: number) {
   return fade(1,.42,reach)*(73-.62*Math.max(0,along)+pillows)
 }
 
-// Angular bearings, apex heights and widths of the glacial valleys. The broad
-// gap on the north shore leaves clean sky behind the star on the town tree.
-const inner = [[-.93,112,.3],[-.79,84,.16],[-.61,96,.2],[-.44,72,.17],[-.31,54,.14],
-  [.86,78,.2],[.97,104,.16]]
-const spurs = [[-.97,158,.2],[-.84,118,.14],[-.72,143,.15],[-.6,96,.1],[-.5,126,.13],
-  [-.37,82,.09],[-.27,97,.11],[-.05,52,.08],[.1,71,.1],[.23,93,.12],[.37,74,.09],
-  [.5,117,.14],[.66,98,.1],[.79,131,.15],[.95,152,.17]]
-const divide = [[-.91,177,.2],[-.77,140,.12],[-.68,169,.16],[-.585,123,.08],[-.52,152,.13],
-  [-.415,113,.08],[-.345,143,.13],[-.245,100,.07],[-.185,118,.1],[-.09,83,.07],[-.02,97,.09],
-  [.075,123,.12],[.155,91,.06],[.235,139,.13],[.34,104,.08],[.43,149,.14],[.55,118,.09],
-  [.66,159,.15],[.78,128,.1],[.9,171,.18]]
+// Compass bearing from the tree in degrees, distance, summit height, ridge
+// heading, ridge length and steepness. Each massif is a chain of flat-sided
+// horns stepping down its ridge, so near and far ranges slide past each other.
+const massifs = [
+  // The western wall leans down towards town behind a dark, nearer shoulder.
+  [-62,1210,214,96,300,.8],[-45,1240,190,84,430,.78],[-37,840,92,64,330,.36],[-58,800,96,40,220,.4],
+  // Broken summits either side of the glacier at the head of the fjord.
+  [-29,1500,176,108,230,.86],[-20.5,1330,116,74,150,.66],[-14,1690,166,118,200,.84],
+  [-4,1510,112,62,170,.66],[4,1730,170,97,240,.88],[14,1500,128,128,180,.72],
+  [23,1680,196,70,300,.86],[34,1430,150,112,240,.76],[44,1600,206,58,300,.82],
+  [58,1130,146,20,280,.56],[71,1420,204,150,350,.62],
+  // The remaining walls close the basin behind the ridge and the station.
+  [88,1090,158,190,300,.55],[106,1370,199,30,350,.6],[127,1120,150,215,310,.55],[149,1400,188,70,340,.6],
+  [171,1190,150,265,320,.55],[194,1430,194,110,330,.6],[216,1130,156,300,310,.55],[239,1390,201,160,350,.6],
+  [259,1090,162,340,300,.55],[278,1340,198,200,340,.6],[-75,1060,150,20,260,.55],
+]
 
-function skyline(bearing: number, peaks: number[][], base: number) {
-  let top = base
-  for (const [center, height, width] of peaks) {
-    // A concave flank gives each horn a narrow summit and a broad snow apron.
-    const distance = Math.min(1,Math.abs(bearing-center)/width)
-    top = Math.max(top, mix(height,base,distance**.82))
+type Horn = {x:number;z:number;top:number;reach:number;faces:number[][]}
+const horns: Horn[] = massifs.flatMap(([bearing,r,height,heading,length,steep],m) => {
+  const rnd = randomStream(m*7919+41), chain: Horn[] = []
+  const x0 = r*Math.sin(bearing*tau/360), z0 = -r*Math.cos(bearing*tau/360)
+  const a = heading*tau/360, dx = Math.sin(a), dz = -Math.cos(a)
+  function horn(x: number, z: number, top: number, slope: number) {
+    const turn = tau*rnd(), n = 5+Math.floor(rnd()*2)
+    const faces = Array.from({length:n},(_,i) => {
+      const angle = turn+tau*(i+.55*(rnd()-.5))/n, grade = slope*(.68+.75*rnd())
+      return [Math.cos(angle)*grade,Math.sin(angle)*grade]
+    })
+    // Faces meet at up to 95 degrees, so the lowest corner is a little further out.
+    chain.push({x,z,top,reach:(top+12)/(slope*.68*.62),faces})
   }
-  return top
+  horn(x0,z0,height,steep)
+  const count = Math.round(length/72)
+  for (let i=1; i<=count; i++) {
+    const u = i/count, along = length*(u+.22*(rnd()-.5)/count), across = (i%2 ? 1 : -1)*(12+44*rnd())
+    const top = height*(1-.6*u**.8)*(.84+.24*rnd())
+    horn(x0+dx*along-dz*across,z0+dz*along+dx*across,top,steep*(.85+.4*rnd()))
+  }
+  // A short back ridge and one buttress keep the summit from standing alone.
+  horn(x0-dx*70-dz*18,z0-dz*70+dx*18,height*(.66+.14*rnd()),steep)
+  horn(x0+dz*82*(rnd()<.5 ? 1 : -1),z0-dx*82*(rnd()<.5 ? 1 : -1),height*(.52+.16*rnd()),steep)
+  return chain
+})
+
+// Hashed heights on a triangle grid. Unlike value noise this leaves flat
+// planes and hard creases, which read as broken rock at a distance.
+function facet(x: number, z: number, seed: number) {
+  const skew = (x+z)*.366, i = Math.floor(x+skew), j = Math.floor(z+skew)
+  const u = x+skew-i, v = z+skew-j
+  const a = hash(i,j,seed), c = hash(i+1,j+1,seed)
+  return u>v ? a+(hash(i+1,j,seed)-a)*(u-v)+(c-a)*v : a+(hash(i,j+1,seed)-a)*(v-u)+(c-a)*u
 }
 
 function mountains(x: number, z: number, seed: number) {
@@ -118,45 +156,34 @@ function mountains(x: number, z: number, seed: number) {
   const channel = fade(0, 165, z)*fade(545, 340, z)
   // An arm of the fjord runs north-east behind town, up to the glacier snouts.
   const arm = fade(-.27,-.1,nx)*fade(.8,.62,nx)*fade(.05,-.25,nz)
-  const rise = fade(mix(459,900,arm), mix(680,1090,arm), radial)*mix(1, fade(665, 825, r), channel)
+  const rise = fade(mix(459,1180,arm), mix(680,1370,arm), radial)*mix(1, fade(665, 825, r), channel)
   if (!rise) return -12
-  const crag = (scale: number) => 1 - Math.abs(noise(x/scale, z/scale, seed)*2-1)
-  const ribs = crag(135)*.48 + crag(61)*.3 + crag(27)*.15 + crag(13)*.07
-  const bearing = nx + warp*.052
-  let height = 0
-  if (r < 980) {
-    const nearPeak = 765 + (noise(nx*3,nz*3,seed)-.5)*145
-    const nearHeight = skyline(bearing,inner,30) - .41*Math.abs(radial-nearPeak)
-    const foothills = 12 + 24*noise(x/210,z/182,seed) + 20*Math.abs(nx)
-    const mass = Math.max(foothills,nearHeight)
-    const shoulders = noise(nx*41,nz*41,seed+5)-.5
-    height = mass + (ribs-.62)*(12+mass*.32) + shoulders*mass*.13
-    if (r <= 700) return mix(-12,height,rise)
-    height *= 1-fade(850,980,r)
-  }
 
-  // Offset the passes in successive ranges. The two sides of each glacier
-  // have different grades: a steep headwall and a long apron towards town.
-  const azimuth = bearing + .18*nz*fade(.65,1,Math.abs(nx))
-  const cleft = noise(x/49+z/113,z/101,seed+31) - .5
-  const blade = azimuth + .023*cleft + .007*(ribs-.5)
-  // Frost-shattered teeth between the named summits.
-  const teeth = 15*(1-Math.abs(noise(blade*58,nz*2,seed+71)*2-1)) + 8*(1-Math.abs(noise(blade*131,nz*3,seed+72)*2-1)) - 13
-  const relief = (ribs-.57)*.38 + cleft*.2
-  let glacier = 22 + 34*noise(x/315,z/241,seed)
-  if (r < 1400) {
-    const crest = 1070 + (noise(nx*7,nz*7,seed+17)-.5)*165
-    const summit = skyline(blade,spurs,42)+teeth*.8
-    const offset = radial-crest
-    glacier = Math.max(glacier, (summit*(1+relief) - Math.max(-.54*offset,.89*offset))*fade(1400,1260,r))
+  // Wooded foothills lap over each other, then glaciers climb between the horns.
+  const knoll = noise(x/150+3,z/118,seed+7)
+  const hills = 9 + 46*knoll*knoll + 15*Math.abs(nx) + 17*(facet(x/58,z/58,seed+8)-.3) + 7*(facet(x/23,z/23,seed+10)-.5)
+  const tongue = .5+.5*Math.sin(Math.atan2(nx,-nz)*13+1.1)
+  const ice = 8 + 54*fade(900,1720,r)*(.45+.55*tongue) + 9*noise(x/190,z/150,seed+9)
+  let height = mix(hills,ice,fade(780,1020,r))
+
+  // Fold the approach to each face, so ridgelines zigzag and gullies branch.
+  const px = x + 46*(facet(x/97,z/97,seed+21)-.5) + 17*(facet(x/37,z/37,seed+22)-.5)
+  const pz = z + 46*(facet(x/97,z/97,seed+23)-.5) + 17*(facet(x/37,z/37,seed+24)-.5)
+  let rock = -99
+  for (const horn of horns) {
+    const dx = px-horn.x, dz = pz-horn.z
+    if (Math.abs(dx)>horn.reach || Math.abs(dz)>horn.reach) continue
+    let drop = 0
+    for (const face of horn.faces) drop = Math.max(drop,dx*face[0]+dz*face[1])
+    // Headwalls steepen towards the summit and ease into a snow apron.
+    rock = Math.max(rock,horn.top-drop-26*(1-Math.exp(-drop/21)))
   }
-  if (r > 1080) {
-    const crest = 1570 + (noise(nx*6,nz*6,seed+47)-.5)*186
-    const summit = skyline(blade,divide,64)+teeth
-    const offset = radial-crest
-    glacier = Math.max(glacier, (summit*(1+relief) - Math.max(-.42*offset,.66*offset))*fade(1080,1240,r))
+  if (rock>height-12) {
+    const chipped = 21*(facet(x/64,z/64,seed+31)-.5) + 13*(facet(x/27,z/27,seed+32)-.5)
+    rock += chipped*fade(0,45,rock-height)
+    height = Math.max(height,rock)
   }
-  return mix(-12,Math.max(height,glacier*fade(700,850,r)),rise)
+  return mix(-12,height,rise)
 }
 
 /** Surface elevation in metres, including the fjord. The town centre is Y=0. */
@@ -246,11 +273,11 @@ function packedSnow(x: number, z: number, seed: number) {
 function islands(seed: number) {
   const xyz: number[] = [], colors: number[] = [], indices: number[] = []
   const color = new THREE.Color(), rock = new THREE.Color(0x343d4c)
-  function grid(xs: number[], zs: number[], elevation: typeof shore) {
+  function grid(xs: number[], zs: number[], elevation: typeof shore, omit?: (x: number, z: number) => boolean) {
     for (let j=0; j<zs.length; j++) for (let i=0; i<xs.length; i++) {
       const x = xs[i], z = zs[j]
       const y = elevation(x,z,seed)
-      if (i+1<xs.length && j+1<zs.length) tile(indices, xyz.length/3, xs.length)
+      if (i+1<xs.length && j+1<zs.length && !omit?.(x,z)) tile(indices, xyz.length/3, xs.length)
       xyz.push(x,y,z)
       const patch = noise(x/8,z/8,seed)
       color.set(elevation===shore ? 0xdce7fa : 0xb8c8dc)
@@ -271,12 +298,18 @@ function islands(seed: number) {
     const coarse = [...axis(-half-27,-half,1.5), ...axis(-half+10,half-10,10), ...axis(half,half+27,1.5)]
     return [...new Set([...coarse.map(n=>n+offset), ...axis(-54,54,3), ...detail])].sort((a,b)=>a-b)
   }
-  grid(townAxis(190,0,[-187,-186,186,187,...axis(-13,5,.5)]),townAxis(120,-5,axis(24,31,.1)),shore)
+  const merge = (a: number[], b: number[]) => [...new Set([...a,...b])].sort((m,n)=>m-n)
+  // Cut the cove's corner out of the coarse town grid and mesh it separately.
+  // The patch keeps every coarse sample along the join, so no seam can open.
+  const west = 65, south = 15
+  const townX = townAxis(190,0,[-187,-186,west,186,187,...axis(-13,5,.5)])
+  const townZ = townAxis(120,-5,[south,...axis(24,31,.1)])
+  grid(townX,townZ,shore,(x,z)=>x>=west && z<south)
+  grid(merge(townX.filter(x=>x>=west),axis(west,190,2.5)),merge(townZ.filter(z=>z<=south),axis(-125,south,2.5)),shore)
   const zs = axis(165,340,2.5)
   grid(axis(-510,-65,2.5),zs,bank)
   grid(axis(125,555,2.5),zs,bank)
   // Extra rows and columns resolve the wind-packed lumps on the near cornice.
-  const merge = (a: number[], b: number[]) => [...new Set([...a,...b])].sort((m,n)=>m-n)
   grid(merge(axis(-132,122,2),axis(8,106,1)),merge(axis(288,452,2),axis(328,422,1)),overlook)
 
   // Ice-polished outcrops break the waterline, especially under the bridge.
@@ -316,8 +349,14 @@ function islands(seed: number) {
   const material = new THREE.MeshLambertMaterial({vertexColors:true,map:powder(seed)})
   material.color.setScalar(255/182)
   // The same powder breaks up the moonlight on the near drifts.
-  material.bumpMap = material.map
-  material.bumpScale = 1.1
+  const crystals = surface('powder')
+  if (crystals) {
+    material.normalMap = crystals.normal
+    material.normalScale.setScalar(.85)
+  } else {
+    material.bumpMap = material.map
+    material.bumpScale = 1.1
+  }
   return new THREE.Mesh(land,material)
 }
 
@@ -396,7 +435,7 @@ function ranges(seed: number, quality: Quality) {
         float r = length(world.xz);
         float alpine = smoothstep(710.,940.,r);
         float farRange = smoothstep(1210.,1480.,r);
-        vec3 n = normalize(mix(slope,face,.3+.4*alpine));
+        vec3 n = normalize(mix(slope,face,.45+.35*alpine));
         // Cut couloirs and buttresses finer than the mesh. The relief is fixed
         // to the rock, and fades out before it can shimmer in the distance.
         vec2 q = world.xz*.021 + world.y*vec2(.012,-.017);
@@ -404,33 +443,34 @@ function ranges(seed: number, quality: Quality) {
         float buttress = 1.-abs(2.*grain(q+warp*1.7)-1.);
         float couloir = 1.-abs(2.*grain(q*2.7+warp*2.3)-1.);
         float upper = smoothstep(18.,85.,world.y);
-        float relief = (12.*buttress+4.5*couloir)*alpine*upper;
+        float relief = (6.5*buttress+3.*couloir)*alpine*upper;
         vec3 dx = dFdx(world), dy = dFdy(world);
         vec3 rx = cross(dy,face), ry = cross(face,dx);
         float area = dot(dx,rx);
         vec3 bump = (dFdx(relief)*rx+dFdy(relief)*ry)*sign(area)/max(abs(area),.0001);
-        n = normalize(n-bump*min(1.,1.1/max(length(bump),.0001)));
+        n = normalize(n-bump*min(1.,.8/max(length(bump),.0001)));
         // Drift along the fall line. Rock ribs cut through the snow on steep
         // faces, while the broad, gently sloping glacial shelves stay white.
         vec2 p = world.xz + world.y*vec2(.29,-.44);
         float drift = grain(p*.016);
         float vein = grain(vec2(p.x*.093+p.y*.034,p.y*.037) + drift*3.);
         float grit = grain(p*.34+world.y*.13);
-        float cover = mix(n.y,slope.y,.45) - .16*(1.-buttress)*upper + .1*(1.-upper) + .29*(drift-.5) + .33*(vein-.5) + .19*(grit-.5);
+        float cover = mix(n.y,slope.y,.45) - .16*(1.-buttress)*upper + .1*(1.-upper) + .2*(drift-.5) + .24*(vein-.5) + .13*(grit-.5);
         float crown = smoothstep(55.,150.,world.y+23.*(drift-.5));
-        float saddle = (1.-smoothstep(.021,.082,abs(world.x/r+.209))) * alpine * (1.-farRange);
-        float snow = smoothstep(.71,.99,cover + .10*alpine + .18*crown - .29*saddle);
-        float light = smoothstep(.08,.95,dot(n,normalize(vec3(-.88,.62,.1))))*(1.-.81*shadow);
+        float snow = smoothstep(.7,.9,cover + .10*alpine + .16*crown);
+        float light = smoothstep(.16,.9,dot(n,normalize(vec3(-.9,.5,.16))))*(1.-.81*shadow);
         vec3 stone = mix(vec3(.055,.085,.14),vec3(.17,.225,.315),light);
-        vec3 frost = mix(vec3(.135,.19,.29),vec3(.5,.575,.69),light);
+        vec3 frost = mix(vec3(.2,.265,.38),vec3(.69,.77,.89),light);
         frost += vec3(.134,.15,.17)*crown*(.24+.76*light);
         float ice = smoothstep(.64,.87,vein*.54+grit*.46)*light*crown;
         frost *= .62+.38*smoothstep(20.,120.,world.y);
         vec3 col = mix(stone,frost+ice*vec3(.10,.14,.18),snow) * mix(1.,.72+.28*smoothstep(.12,.6,buttress),upper) * (.823+.24*grit+.14*vein-.19*shadow);
         float mist = 1.-smoothstep(4.,92.,world.y+(drift-.5)*35.);
-        float haze = .03 + .05*alpine + .15*farRange + .3*mist*(.5+drift);
+        // Nearer shoulders fall into shade. Each range behind them is paler.
+        col *= mix(.68,1.,smoothstep(760.,1130.,r));
+        float haze = .02 + .05*alpine + .24*farRange + .34*mist*(.4+drift)*alpine;
         haze += .12*smoothstep(550.,1850.,length(world-cameraPosition));
-        col = mix(col,vec3(.21,.275,.39),haze) * (1.-.15*saddle);
+        col = mix(col,vec3(.265,.34,.465),haze);
         gl_FragColor = vec4(pow(col,vec3(2.2)),1.);
         #include <colorspace_fragment>
       }`,
@@ -514,7 +554,7 @@ function fir(detail: number, seed: number) {
 
 function forest(seed: number, quality: Quality) {
   const rnd = randomStream(seed+13)
-  const trees = [0,1,2,3].map(() => [] as THREE.Matrix4[])
+  const trees = [0,1,2,3,4].map(() => [] as THREE.Matrix4[])
   const tree = new THREE.Object3D()
   const bends: THREE.Vector3[] = []
   for (let s=0; s<routeLength; s+=4) {
@@ -546,24 +586,26 @@ function forest(seed: number, quality: Quality) {
     const detail = px>-143 && px<0 && pz<288 ? 2 : Math.abs(px)<260 ? 1 : 0
     plant(px,y,pz,h,detail)
   }
-  for (let i=0; i<12500; i++) {
+  for (let i=0; i<26000; i++) {
     const angle = rnd()*tau, r = 474+226*rnd()
     const x = r*Math.cos(angle), z = r*Math.sin(angle)
     const y = mountains(x,z,seed)
     if (y<1 || y>110 || y<bank(x,z,seed) || Math.abs(z-280-.24*x)<12) continue
-    if (rnd()>.42+noise(x/59,z/53,seed)) continue
+    // Stands thin to bare snow between the knolls and stop at the first cliffs.
+    if (rnd()>1.5*fade(.4,.68,noise(x/83,z/71,seed+44))-.006*y) continue
     plant(x,y,z,7+13*rnd(),0)
   }
   // Trunk positions, crown elevations and spread. The first two stand close to
   // the opening camera, clear of the path it takes back over the ridge.
-  const framing = [[44.5,366,107,.92],[52.2,365.6,79,.86],[-9,316,52,1],[103,314,31,1]]
+  const framing = [[44.5,366,107,.92],[52.2,365.6,79,.79],[-9,316,52,1],[103,314,31,1]]
   for (const [i,[x,z,top,spread]] of framing.entries()) {
     const y = Math.max(overlook(x,z,seed),riverbank(x,z)), h = top-y
     tree.position.set(x,y-.16,z)
     tree.scale.set(h*spread,h,h*spread)
     tree.rotation.set(0,1.9*i+.4,0)
     tree.updateMatrix()
-    trees[3].push(tree.matrix.clone())
+    // Only the first two stand close enough to need the finer snow.
+    trees[i<2 ? 3 : 4].push(tree.matrix.clone())
   }
   for (let x=-100; x<92; x+=7) for (let z=305; z<435; z+=7) {
     const px = x+4*rnd(), pz = z+4*rnd(), y = overlook(px,pz,seed)
@@ -574,18 +616,18 @@ function forest(seed: number, quality: Quality) {
   }
   return trees.map((matrices,detail) => {
     const mat = new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})
-    if (detail===3) {
+    if (detail>=3) {
       mat.map = mat.bumpMap = boughAtlas(randomStream(seed+274))
       mat.bumpScale = 1.4
       mat.alphaTest = .35
     }
     const low = quality==='low'
-    const mesh = new THREE.InstancedMesh(detail===3 ? snowySpruce(randomStream(seed+3)) :
+    const mesh = new THREE.InstancedMesh(detail>=3 ? snowySpruce(randomStream(seed+3),detail===3 && !low) :
       fir(low && detail===2 ? 1 : detail,seed+detail),mat,matrices.length)
-    mesh.name = ['Alpine forest','Shore firs','Ridge firs','Framing firs'][detail]
+    mesh.name = ['Alpine forest','Shore firs','Ridge firs','Framing firs','Viaduct firs'][detail]
     let count = 0
     matrices.forEach((matrix,i) => {
-      if (low && detail!==3 && i%2) return
+      if (low && detail<3 && i%2) return
       mesh.setMatrixAt(count,matrix)
       mesh.setColorAt(count++,new THREE.Color().setScalar(.55+.45*hash(detail,i,seed)))
     })
@@ -635,8 +677,10 @@ function sky(time: THREE.IUniform<number>, seed: number) {
           float rays = .55+.45*grain(vec2(118.*u+2.*fold,drift.y));
           float span = (.35+.65*smoothstep(-.16,.12,d.x))*smoothstep(-.46,-.2,d.x)*(1.-smoothstep(.2,.52,d.x))*smoothstep(0.,-.5,d.z);
           col += span*rays*smoothstep(-.03,.014,d.y-low)*exp(-max(d.y-low,0.)*21.)*vec3(.075,.31,.19);
+          // Taper both ends so the curtains hang over the fjord, not a full circle.
+          float veilSpan = .16+.84*smoothstep(-.5,-.02,d.x)*(1.-smoothstep(.34,.86,d.x));
           col += (1.-smoothstep(.17,.49,d.y)) * (
-            (veil-.5)*vec3(.049,.057,.071) + glow*(.18+beam)*vec3(.076,.212,.156));
+            (veil-.5)*vec3(.034,.04,.05) + veilSpan*glow*(.18+beam)*vec3(.076,.212,.156));
         }
         // Stereographic projection keeps the star pattern continuous around the horizon.
         vec2 p = d.xz / max(.4,1.+d.y) * 102. + seed;
@@ -647,8 +691,8 @@ function sky(time: THREE.IUniform<number>, seed: number) {
         float aa = clamp(length(fwidth(p))*.52,.028,.14);
         float spark = (1.-smoothstep(.0,aa+.073*pow(magnitude,80.),radius));
         float rate = 19.+floor(19.*offset.y);
-        float flicker = .86+.21*sin(time*.06981317*rate+magnitude*742.);
-        col += vec3(.79,.89,1.)*spark*flicker*smoothstep(.68,1.,magnitude)*smoothstep(-.035,.14,d.y);
+        float flicker = .9+.1*sin(time*.06981317*rate+magnitude*742.);
+        col += vec3(.79,.89,1.)*spark*flicker*smoothstep(.83,1.,magnitude)*smoothstep(-.02,.2,d.y)*.9;
         gl_FragColor = vec4(pow(col,vec3(2.2)),1.);
         #include <colorspace_fragment>
       }`,
@@ -681,8 +725,10 @@ function valleyMist() {
         float depth = smoothstep(-20.,17.,altitude)*(1.-smoothstep(32.,82.,altitude));
         float mask = smoothstep(-116.,33.,cameraPosition.z)*(1.-smoothstep(290.,530.,abs(basin.x)));
         float light = (1.-smoothstep(46.,237.,abs(basin.x+22.))) * (1.-smoothstep(15.,52.,altitude));
-        vec3 tint = mix(vec3(.32,.423,.557),vec3(.61,.48,.383),light*(.34+.44*drift));
+        vec3 tint = mix(vec3(.32,.423,.557),vec3(.61,.48,.383),light*(.16+.22*drift));
         float alpha = depth*mask*(.18+.102*drift+.073*wisps);
+        // Lift the veil off the open cove so its far shoreline stays legible.
+        alpha *= 1.-.6*smoothstep(58.,104.,basin.x)*(1.-smoothstep(6.,34.,altitude));
         gl_FragColor = vec4(pow(tint,vec3(2.2)),alpha);
         #include <colorspace_fragment>
       }`,
@@ -695,7 +741,7 @@ function valleyMist() {
 
 // Bake the finished shoreline and moored boats into one small lookup. Ice then
 // follows any change to the banks. R is metres to land / 40, G is mooring shade.
-const inlet = {x:-216,z:112,width:216,height:120,cell:2}
+const inlet = {x:-216,z:-180,width:216,height:266,cell:2}
 
 function inletMap(seed: number) {
   const {x:x0,z:z0,width,height,cell} = inlet
@@ -783,9 +829,16 @@ function fjord(time: THREE.IUniform<number>, seed: number) {
         vec3 col = mix(vec3(.047,.088,.157),vec3(.163,.232,.334),fresnel);
         col *= .4+.72*wind+.52*chop;
         col += vec3(.074,.097,.134)*smoothstep(.63,.82,chop)*wind;
+        const vec2 origin = vec2(${inlet.x}.,${inlet.z}.), extent = vec2(${inlet.width*inlet.cell}.,${inlet.height*inlet.cell}.);
+        vec2 local = (world.xz-origin)/extent;
+        vec2 border = min(local,1.-local)*extent;
+        float sheltered = smoothstep(0.,16.,min(border.x,border.y));
+        vec2 cove = texture2D(inlet,local).rg;
+        float shore = cove.x*40.;
+        // Still water in the north-east cove holds the paler sky over the glacier.
+        float lee = sheltered*smoothstep(68.,96.,world.x)*(1.-smoothstep(-8.,14.,world.z));
+        col += lee*vec3(.038,.052,.07)*(.45+.9*wind);
         if (world.z>112. && world.z<365. && abs(world.x)<310.) {
-          vec2 cove = texture2D(inlet,(world.xz-vec2(${inlet.x}.,${inlet.z}.))/vec2(${inlet.width*inlet.cell}.,${inlet.height*inlet.cell}.)).rg;
-          float shore = cove.x*40.;
           if (v.z>0.) {
             // Project the broken reflection back to each light's depth. The
             // outer pier lights sit much closer to the water than the quay.
@@ -832,7 +885,6 @@ function fjord(time: THREE.IUniform<number>, seed: number) {
             col = mix(col,col*(1.-.35*cove.y),.8);
             col += vec3(.98,.6,.245)*amber*.86;
           }
-          col = mix(col,vec3(.31,.385,.49),raftIce(world.xz,shore));
           float across = world.z-280.-.24*world.x;
           float under = 1.-smoothstep(3.,22.,abs(across));
           // The masonry spans widen towards mid-channel. Measure in bridge
@@ -845,6 +897,8 @@ function fjord(time: THREE.IUniform<number>, seed: number) {
           float footing = (1.-smoothstep(2.,7.,column))*(1.-smoothstep(4.,13.,abs(across)));
           col *= 1.-(.4*under+.32*footing)*(1.-smoothstep(160.,179.,abs(world.x)));
         }
+        float raft = sheltered*max(step(112.,world.z),lee);
+        if (raft>0.) col = mix(col,vec3(.31,.385,.49),raft*raftIce(world.xz,shore));
         col = mix(col,vec3(.24,.33,.455),smoothstep(220.,1030.,dist));
         gl_FragColor = vec4(pow(col,vec3(2.2)),1.);
         #include <colorspace_fragment>

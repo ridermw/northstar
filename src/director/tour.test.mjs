@@ -67,7 +67,7 @@ test('16:9 ridge view matches 02-B train, tree and inlet framing', () => {
 
 test('the return catches the engine, then the dolly closes on the cab without losing the crown', () => {
   for (const [shot, u, v, noseU, noseV] of [
-    [85, 0.605, 0.130, 0.390, 0.846],
+    [85, 0.605, 0.132, 0.392, 0.850],
     [5, 0.651, 0.115, 0.580, 0.683],
     [10, 0.640, 0.108, 0.596, 0.720],
     [12, 0.640, 0.100, 0.606, 0.684],
@@ -114,6 +114,38 @@ test('the opening and low pass both show sky above the peaks', () => {
   for (const t of [0, 12]) {
     const sky = skyFraction(t)
     assert.ok(sky > 0.01, `sky fraction at ${t}s: ${sky}`)
+  }
+})
+
+test('the harbour stays below the crown on the crossing and return', () => {
+  frame(24)
+  const [towerX, towerY] = uv(107, 44.7, 185)
+  const [channelX, channelY] = uv(55, -8, 159)
+  assert.ok(towerX > 0.55 && towerX < 0.61 && towerY > 0.49 && towerY < 0.56)
+  assert.ok(channelX < uv(0, 83, 0)[0] && channelY > 0.8 && channelY < 0.9)
+  frame(81)
+  visible(55, -8, 159)
+  visible(0, 83, 0)
+})
+
+test('the harbour pan and portrait lens ease both ways over the water', () => {
+  for (const aspect of [390 / 844, 9 / 16, 1, 16 / 9]) {
+    camera.aspect = aspect
+    camera.updateProjectionMatrix()
+    for (const [start, end] of [[15, 30], [72, 85]]) {
+      let yaw, fov
+      for (let i = start * 60; i <= end * 60; i++) {
+        const [, , , dx, , dz, lens] = frame(i / 60)
+        const angle = Math.atan2(dx, -dz) * 180 / Math.PI
+        if (i > start * 60) {
+          assert.ok(Math.abs(angle - yaw) * 60 < 3.5, `pan at ${i / 60}s, ${aspect}`)
+          assert.ok(Math.abs(lens - fov) * 60 < 4, `lens at ${i / 60}s, ${aspect}`)
+        }
+        if (i < 31 * 60 || i >= 75 * 60) visible(0, 83, 0)
+        yaw = angle
+        fov = lens
+      }
+    }
   }
 })
 

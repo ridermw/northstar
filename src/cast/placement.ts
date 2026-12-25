@@ -42,20 +42,34 @@ export function spectators(seed: number): Spectator[] {
 
   const people: Spectator[] = [];
   const cells: Spectator[][] = [];
+  const span = 88;
   function add(x: number, z: number, facing: number) {
     if (people.length >= population || !available(x, z)) return false;
-    const cell = Math.floor(x + 51) + 102 * Math.floor(z + 51);
-    for (let row = cell - 102; row <= cell + 102; row += 102) {
+    const cell = Math.floor((x + 51) / 1.2) + span * Math.floor((z + 51) / 1.2);
+    let nearby = 0;
+    for (let row = cell - span; row <= cell + span; row += span) {
       for (let i = row - 1; i <= row + 1; i++) {
-        if (cells[i]?.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < 1)) return false;
+        const group = cells[i];
+        if (!group) continue;
+        for (const p of group) {
+          const d2 = (p.x - x) ** 2 + (p.z - z) ** 2;
+          if (d2 < 1) return false;
+          if (d2 < 1.2 ** 2) nearby |= 1 << p.style;
+        }
       }
     }
-    const height = random() < .23 ? .61 + random() * .15 : .79 + random() * .36;
+    const child = random() < .24;
+    const height = child ? .58 + random() * .21 : .81 + random() * .39;
     const person = {
       id: people.length, x, z, yaw: facing + (random() - .5) * 1.08,
-      height, width: Math.min(1.04, height * (.82 + .44 * random())),
+      height, width: Math.min(1.02, height * ((child ? .94 : .76) + .34 * random())),
       style: Math.floor(random() * wardrobes), phase: random() * tau, tempo: 1.4 + random() * 1.7,
     };
+    // A household shares the same street but not the same wardrobe. Change
+    // the dye, not the random stream or the reserved half-metre footprints.
+    for (let n = 0; n < wardrobes && (nearby & (1 << person.style)); n++) {
+      person.style = (person.style + 3) % wardrobes;
+    }
     (cells[cell] ??= []).push(person);
     people.push(person);
     return true;
@@ -77,7 +91,7 @@ export function spectators(seed: number): Spectator[] {
       if (!add(x, z, chatting ? angle : facing)) continue;
       const count = 1 + Math.floor(random() * 3);
       for (let i = 0; i < count; i++) {
-        const a = angle + i * (1.1 + random() * .65), distance = 1.01 + .16 * random();
+        const a = angle + i * (1.1 + random() * .65), distance = 1.008 + .33 * random() ** 2;
         add(x + Math.sin(a) * distance, z + Math.cos(a) * distance, chatting ? a + Math.PI : facing);
       }
     }

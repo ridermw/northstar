@@ -2,6 +2,7 @@ import * as T from 'three';
 import { compass, gold } from './handoff.ts';
 import { Model, type Point } from './model.ts';
 import { sweep } from './tailor.ts';
+import { winterBreath } from './breath.ts';
 
 const lacquer = 0xc0212d, velvet = 0x781326, bridle = 0x492328, ivory = 0xffd9a1;
 const scarlet = 0xf33227, shearling = 0xffedc9;
@@ -124,34 +125,45 @@ function sleigh(m: Model) {
 // A low brow tine sweeps over the nose, while the taller beam bends back
 // before forking. Stagger the two crowns so they read in a side view.
 function antler(head: Model, index: number, side: number) {
-  const span = .369 + .054 * Math.cos(index * 1.71);
-  const height = .84 + .083 * Math.sin(index * 2.2) + side * .035;
-  const rake = -.43 + .072 * side + .052 * Math.cos(index * 2.64);
+  // Keep the inside of the wheel pair's rack clear as they look back at once.
+  const inner = (index === 0 && side === 1) || (index === 4 && side === -1);
+  const span = .369 + .072 * Math.cos(index * 1.71) - (inner ? .083 : 0);
+  const height = .864 + .112 * Math.sin(index * 2.2) + side * .035;
+  const rake = -.43 + .072 * side + .091 * Math.cos(index * 2.64);
   const root: Point = [-.053, .215, .091 * side];
   const burr: Point = [-.093, .353, .181 * side];
   const bend: Point = [rake * .62, height * .553, span * .84 * side];
   const elbow: Point = [rake, height * .763, span * side];
-  const crown: Point = [rake + .038, height, span * 1.119 * side];
+  const crown: Point = [rake + .11, height, span * 1.119 * side];
   const brow: Point = [.129, .423, .218 * side];
   const wood = 0x995539, honey = 0xd69554, bone = 0xffcd88;
-  head.rod(wood, root, burr, .065, .047, 6, true);
-  head.rod(honey, burr, bend, .051, .044, 6, true);
-  head.rod(honey, bend, elbow, .046, .039, 6, true);
-  head.rod(bone, elbow, crown, .041, .032, 6, true);
-  head.rod(bone, crown, [rake + .185, height + .129, span * 1.047 * side], .035, .005, 5);
-  head.rod(bone, crown, [rake - .078, height + .154, span * 1.2 * side], .029, .005, 5);
-  head.rod(bone, elbow, [rake - .223, height * .887, span * 1.17 * side], .034, .005, 5);
-  head.rod(honey, bend, [rake * .49, height * .814, span * .742 * side], .032, .006, 5);
-  head.rod(honey, burr, brow, .037, .026, 5, true);
-  head.rod(bone, brow, [.253, .561, .172 * side], .026, .005, 5);
-  head.rod(bone, brow, [.096, .564, .252 * side], .021, .004, 5);
+  head.ball(wood, root, .078, .058, .064, 7);
+  sweep(head, honey, [
+    [...root, .061, .052, .38], [...burr, .052, .048, .61], [...bend, .048, .04, .78],
+    [...elbow, .046, .038], [...crown, .039, .03, 1.31],
+    [rake + .273, height + .09, span * .978 * side, .019, .018, 1.48],
+    [rake + .36, height + .158, span * .887 * side, 0, 0, 1.64],
+  ], 7, 3);
+  const branching = index % 3 !== 1 || side === 1;
+  if (branching) {
+    sweep(head, bone, [[...crown, .032, .03, .66], [rake + .09, height + .094, span * 1.18 * side, .022, .02],
+      [rake + .137, height + .196, span * 1.178 * side, 0, 0]], 6);
+  }
+  const back = index % 2 || inner ? .146 : .213;
+  sweep(head, bone, [[...elbow, .039, .031, .58], [rake - back * .81, height * .846, span * 1.15 * side, .024, .018],
+    [rake - back, height * .986, span * 1.19 * side, 0, 0]], 6);
+  head.rod(honey, bend, [rake * .49, height * .814, span * .742 * side], .031, .006, 6);
+  sweep(head, honey, [[...burr, .038, .033, .69], [...brow, .029, .028], [.249, .469, .186 * side, .023, .019, 1.24],
+    [.319, .601, .164 * side, 0, 0, 1.51]], 6);
+  head.rod(bone, brow, [.112, .569, .267 * side], .023, .004, 5);
 }
 
 function deer(m: Model, x: number, z: number, index: number, parent: T.Group, material: T.Material) {
   const coat = [0x9e512c, 0xbf7949, 0x88462e, 0xad663b, 0x804531, 0x9a5732, 0xc58250, 0x935033][index];
   const chest: Point = [x + .367, .998, z];
-  m.ball(coat, [x, .959, z], .699, .323, .277, 12);
-  m.ball(shearling, [x - .629, 1.103, z], .136, .103, .096, 7, -.43);
+  m.ball(coat, [x, .959, z], .699, .323, .277, 16);
+  sweep(m, shearling, [[x - .545, 1.084, z, .066, .084, .72], [x - .655, 1.122, z, .087, .079],
+    [x - .767, 1.193, z, 0, 0]], 8);
   m.rod(coat, chest, [x + .668, 1.547, z], .262, .163, 10, true);
   m.ball(ivory, [x + .55, 1.063, z], .224, .37, .239, 10, -.38);
   m.ball(shearling, [x + .625, 1.033, z], .167, .329, .194, 8, -.26);
@@ -169,6 +181,7 @@ function deer(m: Model, x: number, z: number, index: number, parent: T.Group, ma
     m.rod(bridle, [x + .11, .95, z + side * .283], join, .035, .035, 5, true);
     m.rod(bridle, join, [x + .47, 1.252, z + side * .233], .035, .035, 5, true);
     m.ball(gold, [x + .525, 1.252, z + side * .247], .055, .063, .045, 6);
+    m.ball(0x9d1e2a, [x + .525, 1.252, z + side * .283], .027, .032, .016, 6);
     m.rod(ivory, [x + .58, 1.151, z + side * .205], [x + .534, .866, z + side * .22], .074, .009, 5);
     for (let j = 0; j < 3; j++) {
       m.ball(ivory, [x - .184 - j * .117, 1.058 + (j % 2) * .052, z + side * (.246 - .023 * j)], .039, .021, .013, 5);
@@ -188,20 +201,24 @@ function deer(m: Model, x: number, z: number, index: number, parent: T.Group, ma
   }
 
   const head = new Model();
-  head.ball(coat, [.016, .068, 0], .235, .222, .194, 11, -.32);
-  head.ball(ivory, [.224, -.046, 0], .183, .128, .157, 9, -.39);
+  head.ball(coat, [.016, .068, 0], .235, .222, .194, 15, -.32);
+  head.ball(ivory, [.224, -.046, 0], .183, .128, .157, 12, -.39);
   head.ball(coat, [.191, .059, 0], .199, .096, .124, 8, -.52);
   head.ball(0x30202a, [.361, -.034, 0], .079, .069, .135, 8, -.37);
   head.ball(0x8b6660, [.388, .007, 0], .033, .019, .067, 5, -.42);
+  for (let i = -1; i <= 1; i++) {
+    sweep(head, coat, [[.01, .219, i * .045, .069, .047, .63], [.081, .259, i * .049, .058, .039, 1.2],
+      [.15 + i * .022, .245, i * .059, 0, 0, 1.4]], 6, 2);
+  }
   head.add(new T.TorusGeometry(.149, .021, 5, 12).rotateY(Math.PI / 2)
     .rotateZ(-.36).translate(.21, .003, 0), lacquer);
   for (const s of [-1, 1]) {
-    head.ball(coat, [-.151, .194, s * .173], .177, .071, .093, 7, -.561);
-    head.ball(0xffb785, [-.167, .211, s * .238], .112, .039, .032, 6, -.561);
     head.ball(ivory, [.088, .158, s * .151], .076, .034, .028, 6, .29);
-    head.ball(0x241520, [.098, .111, s * .178], .046, .056, .028, 8);
+    head.ball(0x54252a, [.098, .111, s * .178], .049, .059, .026, 9);
+    head.ball(0x201424, [.104, .116, s * .188], .039, .045, .021, 9);
     head.ball(0xfff3d6, [.112, .132, s * .203], .016, .016, .012, 5);
     head.ball(0x170f19, [.395, -.028, s * .109], .023, .023, .017, 5);
+    head.curve(0x743727, .006, [.228, -.095, s * .144], [.31, -.115, s * .129], [.371, -.108, s * .085]);
     head.ball(gold, [.209, 0, s * .16], .042, .042, .026, 6);
     head.rod(bridle, [-.116, .136, s * .171], [.211, -.005, s * .157], .018, .018, 5, true);
     antler(head, index, s);
@@ -241,7 +258,37 @@ function trace(m: Model, side: number, pair: number, outside: boolean) {
   for (const t of [.789, .862]) m.ball(gold, point(t, 0, .029), .013, .013, .009, 6);
 }
 
-export function team(parent: T.Group, material: T.Material) {
+function listeningEars(parent: T.Group, material: T.Material) {
+  const pinna = new Model();
+  sweep(pinna, 0x9b5938, [[0, 0, 0, .041, .045, .53], [0, .097, 0, .079, .047],
+    [.014, .176, 0, .066, .038], [.061, .278, .011, 0, 0]], 8);
+  for (const side of [-1, 1]) {
+    pinna.ball(0xe79d74, [.011, .139, .038 * side], .048, .085, .018, 8, -.142);
+    pinna.ball(0xf5cf9d, [.014, .092, .047 * side], .026, .051, .013, 6, -.17);
+  }
+  const ears = new T.InstancedMesh(pinna.geometry(), material, deerX.length * 4);
+  ears.name = 'Listening ears';
+  ears.boundingSphere = new T.Sphere(new T.Vector3(10, 1.65, 0), 6);
+  ears.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  parent.add(ears);
+  const rotation = new T.Euler(), local = new T.Matrix4(), world = new T.Matrix4();
+  function pose(head: T.Mesh, i: number, time: number, cue: number, alert: number) {
+    head.updateMatrix();
+    for (let ear = 0; ear < 2; ear++) {
+      const side = ear ? 1 : -1;
+      const sound = cue - .17 * ear;
+      const perk = T.MathUtils.smoothstep(sound, 59.41, 59.73) - T.MathUtils.smoothstep(sound, 60.1, 60.93);
+      const flick = Math.max(0, Math.sin(time * 1.59 + i * 1.99 + side * 2.11)) ** 46;
+      rotation.set(side * (.65 - .23 * alert + .27 * flick), side * (.17 + .27 * perk),
+        .94 - .49 * perk - .23 * alert + .36 * flick + .086 * Math.sin(time * 2.13 + i));
+      local.makeRotationFromEuler(rotation).setPosition(-.112, .144, side * .127);
+      ears.setMatrixAt(i * 2 + ear, world.multiplyMatrices(head.matrix, local));
+    }
+  }
+  return { pose, ears };
+}
+
+export function team(parent: T.Group, material: T.Material, camera: T.PerspectiveCamera) {
   const m = new Model();
   sleigh(m);
   const heads: T.Mesh[] = [];
@@ -253,19 +300,27 @@ export function team(parent: T.Group, material: T.Material) {
     }
   }
   m.mesh('Bentwood sleigh and traces', material, parent);
-  return (t: number) => {
+  const { pose, ears } = listeningEars(parent, material);
+  const breath = winterBreath(parent, camera, heads);
+  function update(seconds: number) {
+    const t = seconds % 90;
     heads.forEach((head, i) => {
       const sniff = Math.max(0, Math.sin(t * (.63 + .027 * i) + 3.8 * i)) ** 6;
-      const cue = t % 90 - (i % 4) * .31 - (i >= 4 ? .38 : 0);
+      const cue = t - (i % 4) * .31 - (i >= 4 ? .38 : 0);
       const alert = T.MathUtils.smoothstep(cue, 60.7, 61.6) - T.MathUtils.smoothstep(cue, 65, 68);
       // The wheel pair hears the courier leave. Stagger the turn so the
       // nearer rack opens in silhouette as the camera clears the seat.
       const look = T.MathUtils.smoothstep(cue, 63.25, 65.1) - T.MathUtils.smoothstep(cue, 66.18, 67.95);
-      const glance = i === 4 ? .73 : i === 5 ? .28 : i === 0 ? -.12 : 0;
+      const glance = i === 4 ? .82 : i === 5 ? .28 : i === 0 ? -.33 : 0;
+      const listen = T.MathUtils.smoothstep(cue, 59.66, 60.27) - T.MathUtils.smoothstep(cue, 60.5, 61.85);
       head.position.y = 1.483 + .016 * Math.sin(t * 2.25 + i * 1.73) + .031 * alert;
       head.rotation.x = .036 * Math.sin(t * 1.27 + i * 2.16) + .13 * glance * look;
       head.rotation.z = .085 * Math.sin(t * 1.8 + i * 1.61) - .075 - .24 * sniff * (1 - alert) + .17 * alert + .18 * glance * look;
-      head.rotation.y = .159 * Math.sin(t * (1.11 + .038 * i) + i * 3.4) + (i >= 4 ? -.12 : .12) * alert - glance * look;
+      head.rotation.y = .159 * Math.sin(t * (1.11 + .038 * i) + i * 3.4) + (i >= 4 ? -.12 : .12) * (alert + listen) - glance * look;
+      pose(head, i, t, cue, alert);
     });
-  };
+    ears.instanceMatrix.needsUpdate = true;
+    breath.update(t);
+  }
+  return { update, dispose: breath.dispose };
 }

@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { physical } from './finish.ts'
 import { treeRadius } from './layout.ts'
 
 export class Batch {
@@ -45,25 +46,43 @@ export function texture(data: Uint8Array, width: number, height: number) {
   return map
 }
 
-// A single folded profile replaces the overlapping slate and snow boxes on
-// each roof pitch. The rolled edge is lit above and in shadow underneath.
+function snowbank() {
+  const vertices = [-0.09, 1, 0.09], indices = []
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4
+    const x = Math.cos(a), z = Math.sin(a)
+    vertices.push(0.29 * x, 0.61 + 0.13 * Math.sin(3 * a), 0.32 * z, 0.5 * x, -0.18, 0.5 * z)
+    const j = 1 + 2 * i, k = 1 + 2 * ((i + 1) % 8)
+    indices.push(0, k, j, j, k, j + 1, k, k + 1, j + 1)
+  }
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
+  geo.setIndex(indices)
+  geo.computeVertexNormals()
+  return geo
+}
+
+// A folded profile with a heavy rolled lip. Four bays along the eave let the
+// roof shader swell and undercut the drift without another snow mesh.
 function roofPitch() {
   const profile = [
     [-0.5, -0.5, 0.08], [-0.5, 0.32, 0.62], [-0.23, 0.51, 0.92],
-    [0.44, 0.42, 0.86], [0.5, 0.27, 1], [0.5, -0.02, 0.66], [0.49, -0.5, 0.06],
+    [0.44, 0.42, 0.9], [0.5, 0.27, 1], [0.5, -0.02, 0.6], [0.49, -0.5, 0.06],
   ]
-  const position = [], colors = [], indices = []
+  const bays = 4, across = bays + 1
+  const position: number[] = [], colors: number[] = [], indices: number[] = []
   for (const [i, [x, y, color]] of profile.entries()) {
-    const v = 2 * i
-    for (const z of [-0.5, 0.5]) {
+    for (let j = 0; j <= bays; j++) {
+      const z = j / bays - 0.5
       position.push(x, y, z)
       const value = color * (1 + 0.15 * z)
       colors.push(value, value, value)
+      // The hidden back edge needs no bays.
+      if (!i || !j || i === 1) continue
+      const v = across * i + j
+      indices.push(v - across - 1, v - across, v - 1, v - 1, v - across, v)
     }
-    if (i) indices.push(v - 2, v - 1, v, v, v - 1, v + 1)
   }
-  const last = 2 * (profile.length - 1)
-  indices.push(last, last + 1, 0, 0, last + 1, 1)
   // Separate end boards keep the snow normals from curling at the gables.
   for (const z of [-0.5, 0.5]) {
     const v = position.length / 3
@@ -84,14 +103,57 @@ function roofPitch() {
   return geometry
 }
 
+// Icicles and packed snow under the eaves: one alpha-tested quad per slope.
+function eaveIce() {
+  const width = 256, height = 64, pixels = new Uint8Array(width * height * 4)
+  const lengths = new Float32Array(width)
+  for (let i = 0; i < 34; i++) {
+    const at = (i * 7.53 + 3 * Math.sin(i * 5.1) + width) % width
+    const long = 11 + 44 * Math.abs(Math.sin(i * 2.71) * Math.sin(i * 0.83)), half = 2.2 + long * 0.045
+    for (let q = -6; q <= 6; q++) {
+      const x = Math.floor(at + q + width) % width
+      lengths[x] = Math.max(lengths[x], long * Math.max(0, 1 - Math.abs(q) / half))
+    }
+  }
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const down = height - 1 - y
+    const lip = 7 + 3 * Math.sin(x * 2 * Math.PI / 64) + 2 * Math.sin(x * 2 * Math.PI / 25.6)
+    const snow = down < lip, shade = snow ? 1 - 0.25 * down / lip : 0.62 + 0.2 * Math.sin(x * 1.9)
+    pixels.set([214 * shade, 226 * shade, 247 * shade, snow || down < lengths[x] ? 255 : 0], (y * width + x) * 4)
+  }
+  const map = texture(pixels, width, height)
+  map.wrapS = T.RepeatWrapping
+  const material = new T.MeshLambertMaterial({ map, alphaTest: 0.35, alphaToCoverage: true, side: T.DoubleSide })
+  material.customProgramCacheKey = () => 'town-ice'
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>
+      vMapUv.x = vMapUv.x * length(instanceMatrix[0].xyz) / 5.2 + fract(instanceMatrix[3].x * 0.713);`)
+  }
+  return material
+}
+
 // Wind bares slate near the ridge and on the weather side while drifts hold in
 // the lee. Everything varies per instance, in metres, at no geometry cost.
 export function winterRoof(hipped = false) {
-  const material = new T.MeshLambertMaterial({ vertexColors: true })
-  material.customProgramCacheKey = () => `town-roof-${hipped}`
-  material.onBeforeCompile = shader => {
+  const textured = physical('roof')
+  const material = textured ?? new T.MeshLambertMaterial({ vertexColors: true })
+  const dress = textured?.onBeforeCompile
+  material.customProgramCacheKey = () => `town-roof-${hipped}-${Boolean(textured)}`
+  material.onBeforeCompile = (shader, renderer) => {
+    dress?.call(material, shader, renderer)
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec4 tile;\nvarying vec3 weather;')
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        float swell = 0.0, lip = 0.0;
+        ${hipped ? '' : `
+        vec3 load = instanceMatrix[3].xyz;
+        float run = position.z * length(instanceMatrix[2].xyz) + load.x * 1.3 + load.z * 0.7;
+        float gust = sin(run * 0.83) + 0.55 * sin(run * 1.71 + load.x);
+        float crest = step(0.2, position.y);
+        lip = smoothstep(0.3, 0.5, position.x) * step(-0.1, position.y);
+        swell = crest * (0.07 * gust + 0.05) + lip * 0.1 * gust;
+        objectNormal.z -= crest * 0.42 * (0.83 * cos(run * 0.83) + 0.94 * cos(run * 1.71 + load.x)) * 0.32;
+        objectNormal = normalize(objectNormal);`}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec3 seat = instanceMatrix[3].xyz;
         vec3 size = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
@@ -100,6 +162,9 @@ export function winterRoof(hipped = false) {
         ${hipped
           ? 'tile = vec4(position.y * size.y * 1.5, position.x * size.x + position.z * size.z, position.y, step(-0.02, position.y));'
           : 'tile = vec4(position.x * size.x, position.z * size.z, 0.5 - position.x, step(0.2, position.y));'}
+        // Lift the load in metres, then let the lip curl over the gutter.
+        transformed.y += (swell - lip * 0.06) / size.y;
+        transformed.x += lip * (0.13 + swell * 0.8) / size.x;
         weather = vec3(chance, lee, seat.x + seat.z * 1.7);`)
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec4 tile;\nvarying vec3 weather;')
@@ -133,6 +198,7 @@ function lightMaterial(time: T.IUniform<number>) {
       attribute vec3 lamp;
       varying vec4 light;
       varying float pixels;
+      varying float distant;
       void main() {
         vec4 p = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * p;
@@ -146,12 +212,25 @@ function lightMaterial(time: T.IUniform<number>) {
         gl_PointSize = pixels;
         float flicker = lamp.x < 0.0 ? 1.0 : 0.94 + 0.12 * sin(time * 2.1 + lamp.y * 80.0);
         light = vec4(lamp.x, lamp.y, flicker * (1.0 - smoothstep(340.0, 1080.0, depth)), lamp.z);
+        // On the ridge most of a string sinks to an ember while scattered bulbs
+        // hold their gold. Fade the limb too, where strings overlap in profile.
+        if (lamp.z > 0.5 && lamp.x < 10.0) {
+          float ridge = smoothstep(120.0, 330.0, depth);
+          float chosen = smoothstep(0.66, 0.74, fract(lamp.y * 91.7));
+          vec2 outward = normalize(position.xz + 0.001), eye = normalize(cameraPosition.xz - position.xz);
+          float limb = smoothstep(0.02, 0.5, dot(outward, eye));
+          light.z *= mix(1.0, mix(0.42, 1.25, chosen) * mix(0.36, 1.0, limb), ridge);
+          pixels *= 1.0 + ridge * chosen * strand * (0.8 + 0.9 * fract(lamp.y * 37.3));
+          gl_PointSize = pixels;
+        }
+        distant = smoothstep(120.0, 330.0, depth);
         // Bulbs smaller than a pixel dim instead of merging into solid bands.
         if (lamp.z > 0.5 && lamp.x < 10.0) light.z *= mix(clamp(size / minimum, 0.5, 1.0), 1.0, strand);
       }`,
     fragmentShader: `
       varying vec4 light;
       varying float pixels;
+      varying float distant;
       void main() {
         vec2 uv = abs(gl_PointCoord * 2.0 - 1.0);
         float r = length(uv);
@@ -164,14 +243,19 @@ function lightMaterial(time: T.IUniform<number>) {
         } else if (light.w > 0.5 && light.x < 10.0) {
           // Champagne pin light: a hard filament and a restrained halo.
           vec3 wick = vec3(1.0, 0.7 + 0.12 * light.y, 0.27 + 0.2 * light.y);
+          wick = mix(wick, vec3(1.0, 0.56 + 0.16 * light.y, 0.13 + 0.14 * light.y), 0.3 + 0.7 * distant);
           float bulb = max(0.13, 1.25 / pixels);
           rgb = wick * (1.0 - smoothstep(bulb * 0.55, bulb, r));
           rgb += vec3(1.0, 0.53, 0.15) * halo * 0.5;
         } else {
           rgb += vec3(1.0, 0.89, 0.63) * (1.0 - smoothstep(0.045, 0.24, r));
           if (light.x > 10.0) {
-            float ray = min(min(uv.x, uv.y), abs(uv.x - uv.y) * 1.3);
-            rgb += gold * (halo + exp(-ray * 90.0) * max(0.0, 1.0 - r));
+            // Four fine rays, with the north one twice as long.
+            float up = 1.0 - 2.0 * gl_PointCoord.y;
+            float north = exp(-uv.x * 70.0) * max(0.0, 1.0 - uv.y / (up > 0.0 ? 1.0 : 0.5));
+            float east = exp(-uv.y * 70.0) * max(0.0, 1.0 - uv.x / 0.5);
+            rgb = vec3(1.0, 0.86, 0.56) * (1.0 - smoothstep(0.02, 0.1, r));
+            rgb += gold * (0.5 * halo * halo + 0.9 * (north + east));
           }
         }
         gl_FragColor = vec4(rgb * light.z, 1.0);
@@ -224,10 +308,12 @@ export class TownKit {
   private sources: number[] = []
   private params: number[] = []
   private surface = new T.MeshLambertMaterial()
-  boxes = this.batch(openBox())
+  boxes = this.batch(openBox(), physical('box'))
   roofs = this.batch(roofPitch(), winterRoof())
   brass = this.batch(new T.SphereGeometry(0.5, 8, 4), lacquer())
   needles = this.batch(new T.ConeGeometry(0.5, 1, 8))
+  banks = this.batch(snowbank())
+  ice = this.batch(new T.PlaneGeometry(), eaveIce())
   glow = this.batch(new T.OctahedronGeometry(0.5), new T.MeshBasicMaterial())
 
   batch(geometry: T.BufferGeometry, material: T.Material = this.surface) {

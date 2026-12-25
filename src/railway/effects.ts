@@ -102,11 +102,19 @@ function billboards(root: THREE.Group, camera: THREE.Camera, count: number, map:
 function scattering(root: THREE.Group, camera: THREE.Camera, seed: number) {
   const slices = 34, flakes = 112
   const map = texture(64, (x, y) => [1, Math.max(0, 1 - x * x - y * y) ** 3])
-  const batch = billboards(root, camera, slices + flakes, map, true)
+  const batch = billboards(root, camera, slices + flakes + 2, map, true)
+  const ember = new THREE.Color(0xff5b1c)
   const center = new THREE.Vector3(), glow = new THREE.Color(0xffaa45), ice = new THREE.Color(0xffe4bb)
   const lamp = lamps[0]
   return (time: number) => {
     const { position: p, forward: f } = trainPose(time)
+    const phase = time / PERIOD
+    const fire = 0.22 + 0.027 * Math.sin(phase * 2 * Math.PI * 471) + 0.012 * Math.cos(phase * 2 * Math.PI * 819)
+    for (let i = 0; i < 2; i++) {
+      const side = (i * 2 - 1) * 1.24
+      center.set(p.x - 4.8 * f.x - side * f.z, p.y + 1.38, p.z - 4.8 * f.z + side * f.x)
+      batch.set(slices + flakes + i, center, 1.64, 0.96, 0, ember, fire)
+    }
     p.addScaledVector(f, lamp.x + lamp.r * 0.6)
     p.y += lamp.y
     function place(x: number, y: number, z: number) {
@@ -119,7 +127,6 @@ function scattering(root: THREE.Group, camera: THREE.Camera, seed: number) {
       place(x, 0, 0)
       batch.set(i, center, radius, radius, 0, glow, 0.067 / (1 + (x / 5.7) ** 2))
     }
-    const phase = time / PERIOD
     // 159 traversals of a 14 m cell per lap almost cancel the train's
     // 2,224 m travel. Fade the flakes at the cell edges before recycling.
     for (let i = 0; i < flakes; i++) {
@@ -141,7 +148,7 @@ export function buildEffects(root: THREE.Group, engine: THREE.Group, camera: THR
   const spill = headlight(root, engine), beam = scattering(root, camera, seed)
   const frequency = 10, count = 132
   const steam = billboards(root, camera, count * 2 + 1, vaporAtlas(seed), false)
-  const tone = new THREE.Color(), warm = new THREE.Color(0xdda986), cold = new THREE.Color(0x8293b2)
+  const tone = new THREE.Color(), silver = new THREE.Color(0xc1c7ce), cold = new THREE.Color(0x8999b1)
   return (seconds: number) => {
     const time = seconds % PERIOD
     spill(time)
@@ -172,9 +179,22 @@ export function buildEffects(root: THREE.Group, engine: THREE.Group, camera: THR
       p.x -= age * (2.8 + 0.21 * gust) + 1.32 * roll
       p.z += age * (0.13 + 0.29 * gust) + 1.12 * roll
       p.y += STACK_Y + 1.48 * Math.log1p(age * 3.6) + age * 0.81 + Math.sqrt(life) * (1.2 * gust + 1.55 * Math.cos(billow) + pulse)
-      const radius = (0.58 + 1.79 * age ** 0.64) * (0.81 + 0.31 * pulse + 0.15 * Math.cos(billow))
-      const alpha = draft * (0.57 + 0.38 * pulse) * (1 - life ** 2) ** 4 * Math.min(1, age * 10)
-      tone.copy(cold).lerp(warm, 0.67 * Math.exp(-age * 2.3))
+      // Keep the stack jet dense. As its cross section grows, distribute the
+      // same mass across a wider area and leave gaps between drifting packets.
+      const packet = 0.5 + 0.5 * Math.cos(phase * 168 + 1.2 * gust + age * 0.29)
+      const mixing = age ** 2 / (age ** 2 + 2.1)
+      // The channel opens to crosswind at the eastern spans. Break up old
+      // exhaust crossing the inlet, without tying its opacity to the camera.
+      const exposure = THREE.MathUtils.smoothstep(p.x, 20, 80) * THREE.MathUtils.smoothstep(p.z, 225, 280)
+      const shear = exposure * THREE.MathUtils.smoothstep(age, 0.32, 1.85)
+      const radius = (0.61 + 1.79 * age ** 0.64) * (0.83 + 0.27 * pulse + 0.15 * Math.cos(billow))
+        * (1 - mixing * (0.23 - 0.19 * packet) - shear * (0.22 - 0.15 * pulse))
+      // Turbulence thins the gaps first. A persistent veil between the lobes
+      // carries the plume over the last coaches even between exhaust pulses.
+      const dilution = (1 - mixing * (0.74 - 0.43 * packet ** 2)) / (1 + (age / 6.8) ** 2)
+      const gaps = 1 - shear * (0.97 - 0.2 * pulse ** 2)
+      const alpha = draft * dilution * gaps * (0.63 + 0.37 * pulse) * (1 - life ** 2) ** 2 * Math.min(1, age * 10)
+      tone.copy(cold).lerp(silver, 0.42 + 0.35 * Math.exp(-age * 1.8))
       const a = 0.42 * Math.sin(swirl) + 0.22 * Math.sin(billow)
       steam.set(i * 2, p, radius * 1.09, radius, a, tone, alpha, born)
       const rollRadius = radius * Math.min(0.7, age * 0.65)
@@ -187,7 +207,7 @@ export function buildEffects(root: THREE.Group, engine: THREE.Group, camera: THR
     const { position: mouth, forward } = trainPose(time)
     mouth.addScaledVector(forward, STACK_X)
     mouth.y += STACK_Y + 0.3
-    tone.copy(cold).lerp(warm, 0.67)
+    tone.copy(cold).lerp(silver, 0.77)
     steam.set(count * 2, mouth, 0.66, 0.61, 0, tone, 0.63, 0)
     steam.flush()
   }

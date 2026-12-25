@@ -28,10 +28,11 @@ const marks = [
   mark(143, 39, 338,   -56.6, -29, 0,   39),
   mark(148, 46, 330,   135, 39, 300,    44),
 
-  // 21: Cross the deck, lifting the gaze to the skyline and then the crown.
-  mark(139, 56, 296,    60, 12, 47,     48),
-  mark(121, 65, 243,    2, 31, 0,       46),
-  mark(86, 67, 192,     0, 29, 0,       43),
+  // 21: Let the chapel slide right as the piers rise into frame, then follow
+  // the quay towards the tree.
+  mark(143, 56, 302,    41, -12, 0,     47),
+  mark(128, 65, 257,    19, -5, 0,      47),
+  mark(91, 67, 201,      5, 17, 0,      43),
   mark(46, 61, 153,     0, 36.5, 0,     37),
   mark(8, 51, 136.8,    0, 38.5, 0,     39),
   mark(-19, 45, 111.3,  0, 38.5, 0,     46),
@@ -53,9 +54,9 @@ const marks = [
   mark(4, 6, 38,        3, 2.3, 26,     49, 0, -1.7, 5),
   mark(11, 22, 45,      3, 9, 18,       53, 0, -1),
   mark(18, 45, 74,      0, 20, 2,       53),
-  mark(18, 68, 127,     0, 35, 0,       49),
-  mark(8, 89, 202,      0, 34, 0,       45),
-  mark(25, 94, 284,    -0.9, 3.45, 0,   46, -2),
+  mark(23, 70, 131,     3, 36, 0,       49),
+  mark(24, 90, 211,     6, 22, 0,       46),
+  mark(31, 95, 287,     2, -3, 0,       46, -2),
   mark(58, 96, 351,     3.6, -27.9, 0,  45, -5),
   mark(77, 90, 394,    19.9, -37.3, 0,  42, -8),
 ]
@@ -86,9 +87,11 @@ export function tour(camera: PerspectiveCamera, seconds: number) {
 
   const x = sample('x'), y = sample('y'), z = sample('z')
   const portrait = Math.min(1, Math.max(0, (1.05 - camera.aspect) * 1.7))
-  // Ease the portrait crop in before the bridge and hold it through the pass.
+  // Time the portrait crop independently of the fast crossing of the harbour.
+  // Hold it from 85s through 16s so the cab cannot slip outside a narrow frame.
   const crop = Math.min(1, Math.max(0, (1.32 - camera.aspect) * 1.15))
-  const back = ease((z - 240) / 90) * crop
+  const shot = ((i + n) % n + u) * step
+  const back = (ease((30 - shot) / 14) + ease((shot - 73) / 12)) * crop
   // The courier walks in from the left. Keep both faces in the portrait crop,
   // then follow the parcel back to Santa as the courier steps away.
   const court = Math.min(1, Math.max(0, (1.55 - camera.aspect) / 1.03))

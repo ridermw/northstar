@@ -1,6 +1,7 @@
 import * as T from 'three';
 import type { Context, Part } from '../core/types';
 import { crowd } from './crowd.ts';
+import { dress } from './knit.ts';
 import { handoff, landing, sole, walk, type CourierPose } from './handoff.ts';
 import { team, deerX, hitchLane, hoofCenter } from './team.ts';
 import type { Spectator } from './placement.ts';
@@ -179,7 +180,8 @@ export function createCast(ctx: Context): Part {
   trim.color.setRGB(5.46, 3.5, 2.19);
   const audience = crowd(root, ctx.seed, cloth);
   const act = handoff(court, trim);
-  const nod = team(court, trim);
+  const fabric = dress(court, trim);
+  const reindeer = team(court, trim, ctx.camera);
   const practical = ctx.scene.children.find(child => child instanceof T.PointLight);
   const shadow = contacts(root, audience.people, practical?.position ?? new T.Vector3(-2.5, 4, 31));
   ctx.scene.add(root);
@@ -187,7 +189,7 @@ export function createCast(ctx: Context): Part {
   function update(t: number) {
     audience.update(t, ctx.camera);
     shadow.moveCourier(act(t));
-    nod(t);
+    reindeer.update(t);
   }
   update(ctx.clock.time);
   return {
@@ -200,6 +202,8 @@ export function createCast(ctx: Context): Part {
       });
       cloth.dispose();
       trim.dispose();
+      fabric?.dispose();
+      reindeer.dispose();
       shadow.dispose();
     },
   };

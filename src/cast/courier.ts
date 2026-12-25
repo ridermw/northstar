@@ -1,8 +1,9 @@
 import * as T from 'three';
 import { Model, type Point } from './model.ts';
-import { piping, sweep } from './tailor.ts';
+import { dust, fleece, knit, piping, sweep } from './tailor.ts';
 
-const coat = 0x0d6757, trim = 0xffbb42, lining = 0xffe3ad, leather = 0x54272a;
+const coat = knit(0x0d6757), trim = 0xffbb42, lining = 0xffe3ad, leather = 0x54272a;
+const saffron = knit(trim), sherpa = fleece(lining);
 
 function satchel(m: Model) {
   m.curve(0x944028, .025, [.116, .712, .105], [0, .592, .197], [-.134, .477, .168], [-.203, .427, -.012]);
@@ -22,8 +23,8 @@ function uniform(m: Model) {
     [0, .31, 0, .222, .222], [0, .374, 0, .235, .224], [0, .486, 0, .196, .187, .58],
     [0, .623, 0, .178, .168], [0, .699, 0, .188, .16], [0, .76, 0, .122, .129, .5],
   ], 22);
-  m.rod(trim, [0, .302, 0], [0, .336, 0], .232, .234, 24);
-  piping(m, lining, [0, .337, 0], .232, .007);
+  m.rod(saffron, [0, .302, 0], [0, .336, 0], .232, .234, 24);
+  piping(m, sherpa, [0, .337, 0], .232, .007);
   for (let i = 0; i < 18; i++) {
     const a = i * Math.PI / 9;
     m.ball(trim, [.227 * Math.sin(a), .397, .22 * Math.cos(a)], .012, .022, .012, 6);
@@ -33,24 +34,33 @@ function uniform(m: Model) {
   m.box(leather, [0, .496, .215], .052, .035, .01);
   satchel(m);
   m.rod(coat, [0, .691, 0], [0, .89, -.053], .133, .107, 18);
-  piping(m, 0xf99220, [0, .78, -.021], .137, .045);
-  piping(m, trim, [0, .741, 0], .155, .049);
-  piping(m, 0xf48522, [0, .716, 0], .174, .028);
-  m.box(trim, [.075, .64, .171], .083, .198, .043, .2);
+  piping(m, knit(0xf99220), [0, .78, -.021], .137, .045);
+  piping(m, saffron, [0, .741, 0], .155, .049);
+  piping(m, knit(0xf48522), [0, .716, 0], .174, .028);
+  sweep(m, saffron, [[.096, .55, .181, .042, .019], [.086, .614, .187, .046, .018],
+    [.078, .683, .171, .042, .022, .68], [.058, .721, .165, .038, .027, .58]]);
+  // The loose end hangs clear of the satchel clasp on the aisle side.
+  sweep(m, saffron, [[-.165, .52, -.144, .053, .022], [-.158, .586, -.127, .051, .022],
+    [-.172, .688, -.096, .046, .021, .76], [-.138, .749, -.082, .039, .027, .65]]);
+  for (const y of [.553, .58]) m.curve(coat, .006, [-.203, y, -.145], [-.164, y, -.156], [-.123, y, -.148]);
+  for (let k = -1; k <= 1; k++) m.rod(saffron, [-.165 + k * .028, .521, -.144], [-.17 + k * .031, .486, -.155], .009);
   for (let k = -1; k <= 1; k++) m.box(trim, [.093 + k * .027, .53, .182], .014, .046, .018, .18);
   for (const y of [.58, .601]) m.box(coat, [.085, y, .194], .083, .011, .007, .2);
 }
 
 function hat(head: Model) {
-  sweep(head, 0x158366, [
+  sweep(head, knit(0x158366), [
     [0, 1.028, 0, .207, .207, .54], [0, 1.111, -.005, .183, .176],
     [-.02, 1.189, -.033, .135, .128], [-.071, 1.255, -.069, .091, .079],
     [-.127, 1.274, -.113, .043, .049], [-.187, 1.232, -.159, 0, 0],
   ], 24);
-  head.ball(trim, [-.184, 1.234, -.161], .065, .069, .064, 14);
+  head.curve(0x0d5b43, .005, [-.201, 1.078, -.016], [-.195, 1.131, -.023],
+    [-.162, 1.228, -.052], [-.166, 1.274, -.087]);
+  dust(head, 8, t => [-.122 + .101 * t, 1.325 + .009 * Math.sin(Math.PI * t), -.081 + .033 * t], .01);
+  head.ball(fleece(trim), [-.184, 1.234, -.161], .065, .069, .064, 14);
   for (let i = 0; i < 9; i++) {
     const a = i * Math.PI * 2 / 9;
-    head.ball(trim, [-.184 + .044 * Math.sin(a), 1.234 + .045 * Math.cos(a), -.16], .026, .027, .031, 7);
+    head.ball(fleece(trim), [-.184 + .044 * Math.sin(a), 1.234 + .045 * Math.cos(a), -.16], .026, .027, .031, 7);
   }
   // A winged envelope pin sits on the side turned toward the aisle.
   const pin = (x: number, y: number, d: number): Point => [-.819 * d + .574 * x, 1.126 + y, .574 * d + .819 * x];
@@ -64,8 +74,8 @@ function hat(head: Model) {
     }
   }
   head.ball(0xc83227, pin(0, -.009, .207), .011);
-  head.rod(trim, [0, 1.012, 0], [0, 1.079, 0], .222, .214, 28);
-  piping(head, lining, [0, 1.017, 0], .214, .015);
+  head.rod(saffron, [0, 1.012, 0], [0, 1.079, 0], .222, .214, 28);
+  piping(head, sherpa, [0, 1.017, 0], .214, .015);
   piping(head, 0xa95825, [0, 1.069, 0], .212, .009);
   for (let i = 0; i < 24; i++) {
     const a = i * Math.PI / 12;
@@ -113,10 +123,10 @@ function mittens(m: Model) {
     m.ball(coat, elbow, .075);
     m.rod(coat, elbow, hand, .069, .055, 14);
     m.rod(trim, along(.473), along(.532), .068, .068, 12);
-    m.rod(lining, along(.544), along(.734), .073, .07, 14);
-    m.ball(0xee8d24, hand, .058, .077, .073, 14);
-    m.ball(trim, [hand[0] + side * .011, hand[1] + .023, hand[2] + .015], .053, .062, .072, 14);
-    m.ball(trim, [hand[0] - side * .029, hand[1] + .016, hand[2] - .085], .04, .052, .032, 12);
+    m.rod(sherpa, along(.544), along(.734), .073, .07, 14);
+    m.ball(knit(0xee8d24), hand, .058, .077, .073, 14);
+    m.ball(saffron, [hand[0] + side * .011, hand[1] + .023, hand[2] + .015], .053, .062, .072, 14);
+    m.ball(saffron, [hand[0] - side * .029, hand[1] + .016, hand[2] - .085], .04, .052, .032, 12);
     m.curve(0xffde8a, .004, [hand[0] + .033 * side, hand[1] + .059, hand[2] - .026],
       [hand[0] + .063 * side, hand[1] + .016, hand[2] + .007],
       [hand[0] + .048 * side, hand[1] - .015, hand[2] + .037]);

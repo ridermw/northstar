@@ -2,6 +2,7 @@ import * as T from 'three'
 import { Batch, Frame, TownKit, texture } from './batches.ts'
 import { randomStream, treeRadius } from './layout.ts'
 
+export type Contact = { x: number; z: number; w: number; d: number; yaw: number }
 type Lamp = readonly [across: number, along: number]
 
 // Two wiring patterns. The same points place the bulbs and the warm pools
@@ -180,6 +181,10 @@ function settledSnow(map: T.Texture) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 load;')
       .replace('#include <map_fragment>', `#include <map_fragment>
+        // From the ridge the loads settle into the needles, not white stripes.
+        float ridge = smoothstep(120.0, 330.0, vViewPosition.z);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.5, 0.49, 0.5), ridge);
+        diffuseColor.a -= 0.16 * ridge;
         float wind = sin(load.x + 1.7 * sin(load.y * 0.7)) * sin(load.y + 1.3 * sin(load.x * 0.8));
         diffuseColor.a -= 0.1 + 0.34 * wind + 0.2 * fract(load.z * 7.3);`)
   }
@@ -230,9 +235,9 @@ function compassStar(kit: TownKit) {
   const points = [], colors = []
   for (let i = 0; i < 16; i++) {
     const a = Math.PI * i / 8, next = a + Math.PI / 8
-    const radius = (n: number) => n % 2 ? 0.52 : n % 4 ? 2.16 : n % 16 ? 3.05 : 3.35
+    const radius = (n: number) => n % 2 ? 0.27 : n % 4 ? 1.15 : n % 16 ? 2.05 : 3.35
     for (const side of [-1, 1]) {
-      points.push(0, 0, side * 0.58, Math.sin(a) * radius(i), Math.cos(a) * radius(i), 0,
+      points.push(0, 0, side * 0.36, Math.sin(a) * radius(i), Math.cos(a) * radius(i), 0,
         Math.sin(next) * radius(i + 1), Math.cos(next) * radius(i + 1), 0)
       const gold = i % 2 ? [1, 0.47, 0.06] : [1, 0.87, 0.54]
       colors.push(1, 1, 0.86, ...gold, ...gold)
@@ -244,13 +249,13 @@ function compassStar(kit: TownKit) {
   const star = kit.batch(geo, new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide, fog: false }))
   star.add(0xffffff, 0, 79.7, 0, 1, 1, 1)
   star.add(0xffffff, 0, 79.7, 0, 0.8, 1, 1, Math.PI / 2)
-  for (const z of [-0.63, 0.63]) kit.light(0, 79.7, z, 16.5)
+  for (const z of [-0.4, 0.4]) kit.light(0, 79.7, z, 15.5)
 }
 
 // A broad natural cone, slightly full in the middle and narrow at the leader.
 export function spread(y: number) {
   const t = Math.min(1, y / 79)
-  return 0.4 + 16.3 * (1 - t) ** 0.94 + 0.5 * Math.sin(Math.PI * t)
+  return 0.4 + 16.5 * (1 - t) ** 0.9 + 0.75 * Math.sin(Math.PI * t)
 }
 
 type Spray = { y: number; z: number; w: number; h: number; d: number; pitch: number }
@@ -292,6 +297,7 @@ function swags(kit: TownKit, seed: number) {
 }
 
 function gifts(kit: TownKit, seed: number, snow: Batch) {
+  const contacts: Contact[] = []
   const random = randomStream(seed + 551)
   const bow = kit.batch(new T.TorusGeometry(0.13, 0.034, 3, 8))
   const wraps = [0xa51a29, 0x1f5b43, 0xc9a35c, 0xe6dcc8, 0x6d1826, 0x27476f]
@@ -305,6 +311,7 @@ function gifts(kit: TownKit, seed: number, snow: Batch) {
       const h = random() < 0.3 ? 0.28 + random() * 0.14 : 0.5 + random() * 0.7
       const f = new Frame(kit, 0, 0, 0, angle + (i - (count - 1) / 2) * 0.088)
         .at(0, 0, 15.75 + random() * 1.15, (random() - 0.5) * 1.3)
+      contacts.push({ x: f.x, z: f.z, w, d, yaw: f.yaw })
       const style = Math.floor(random() * wraps.length)
       const paper = wraps[style], ribbon = ribbons[style]
       f.box(paper, 0, h / 2, 0, w, h, d)
@@ -322,8 +329,9 @@ function gifts(kit: TownKit, seed: number, snow: Batch) {
   // Low drifts bury the outer twigs and seat the tree in the square.
   for (let i = 0; i < 46; i++) {
     const f = new Frame(kit, 0, 0, 0, i * 2.4 + random()).at(0, 0, 11.8 + random() * 3, random() * 6)
-    f.put(snow, 0xc3cbdc, 0, -0.1, 0, 1.6 + random() * 1.5, 0.22 + random() * 0.24, 1.1 + random() * 0.9)
+    f.put(snow, 0xc3cbdc, 0, 0, 0, 3.6 + random() * 3, 0.24 + random() * 0.26, 2.6 + random() * 2)
   }
+  return contacts
 }
 
 export function greatFir(kit: TownKit, seed: number) {
@@ -331,14 +339,13 @@ export function greatFir(kit: TownKit, seed: number) {
   const decor = randomStream(seed + 392)
   const geometry = boughGeometry()
   const sprays = wiring.map((lamps, i) => kit.batch(i ? geometry.clone() : geometry, new T.MeshLambertMaterial({
-    ...foliage(seed + i * 97, lamps), side: T.DoubleSide, alphaTest: 0.36, alphaToCoverage: true, emissive: 0xffffff, emissiveIntensity: 1.45,
+    ...foliage(seed + i * 97, lamps), side: T.DoubleSide, alphaTest: 0.36, alphaToCoverage: true, emissive: 0xffffff, emissiveIntensity: 2.3,
   })))
   const unlit = kit.batch(geometry.clone(), new T.MeshLambertMaterial({
-    map: foliage(seed + 311, []).map, side: T.DoubleSide, alphaTest: 0.36, alphaToCoverage: true, emissive: 0x070602,
+    map: foliage(seed + 311, []).map, side: T.DoubleSide, alphaTest: 0.36, alphaToCoverage: true, emissive: 0x100a03,
   }))
   const snow = kit.batch(snowGeometry(), settledSnow(snowMask(seed + 71)))
   const glass = kit.batch(new T.SphereGeometry(0.5, 10, 7), blownGlass())
-  const drift = kit.batch(new T.SphereGeometry(1, 11, 3, 0, Math.PI * 2, 0, Math.PI / 2))
   kit.needles.add(0x07110d, 0, 38, 0, 19, 76, 19)
 
   function place(f: Frame, s: Spray, tint: number, lit: boolean, load: number) {
@@ -378,7 +385,7 @@ export function greatFir(kit: TownKit, seed: number) {
       s.y = Math.min(78.4, tipY + length * Math.sin(pitch))
       // Whole neighbourhoods of the tree stay unlit, not alternating bulbs.
       const patch = Math.sin(2 * angle + y * 0.31) + Math.sin(5 * angle - y * 0.19 + 1.4)
-      const lit = decor() < 0.5 + patch * 0.3
+      const lit = decor() < 0.5 + patch * 0.3 + 0.22 * Math.max(0, 1 - y / 16)
       const load = random() < (inner ? 0.14 : 0.52 + 0.2 * Math.sin(4 * angle + y * 0.5)) ? random() : 0
       place(f, s, inner ? 0xa9b8ad : random() < 0.5 ? 0xe4f2e0 : 0xf6f0d2, lit, load)
       for (const side of [-1, 1]) {
@@ -410,5 +417,5 @@ export function greatFir(kit: TownKit, seed: number) {
   }
   swags(kit, seed)
   compassStar(kit)
-  gifts(kit, seed, drift)
+  return gifts(kit, seed, kit.banks)
 }

@@ -61,10 +61,10 @@ export function boughAtlas(rnd: Random) {
 }
 
 /** One unit tall, rooted at the origin. Boughs sag further towards the ground. */
-export function snowySpruce(rnd: Random) {
+export function snowySpruce(rnd: Random, fine = true) {
   const xyz: number[] = [], colors: number[] = [], uv: number[] = [], indices: number[] = []
   const needle = new THREE.Color(0x1b2b31), bark = new THREE.Color(0x2b2a2e)
-  const shade = new THREE.Color(0x26354c), snow = new THREE.Color(0xb4c2d8), color = new THREE.Color()
+  const shade = new THREE.Color(0x26354c), snow = new THREE.Color(fine ? 0xccd8ea : 0xb4c2d8), color = new THREE.Color()
 
   function vertex(p: Vec, tint: THREE.Color, light: number, u: number, v: number) {
     xyz.push(...p)
@@ -77,7 +77,12 @@ export function snowySpruce(rnd: Random) {
   // curled underneath. Unequal swells keep it from reading as separate stones.
   function mantle(at: (u: number) => Vec, angle: number, from: number, to: number, wide: number, high: number, light: number) {
     const c = Math.cos(angle), s = Math.sin(angle)
-    const long = 12, across = 8, start = xyz.length/3
+    const long = fine ? 8 : 5, across = fine ? 6 : 4, start = xyz.length/3
+    // Jitter from a fixed phase keeps the same boughs at both levels of detail.
+    const jitter = rnd()*97
+    // Hold the stream position so the approved branch layout stays put.
+    for (let i=0; i<233; i++) rnd()
+    const rough = (j: number, k: number) => { const n = Math.sin(jitter+j*12.99+k*78.23)*43758.5; return n-Math.floor(n)-.5 }
     const p1 = tau*rnd(), p2 = tau*rnd(), p3 = tau*rnd(), u0 = .8+.08*rnd(), v0 = .55*rnd()
     for (let j=0; j<=long; j++) {
       const t = j/long, spine = at(from+(to-from)*t)
@@ -85,12 +90,17 @@ export function snowySpruce(rnd: Random) {
       const swell = 1+.2*Math.sin(t*9+p1)+.12*Math.sin(t*17+p2)
       for (let k=0; k<=across; k++) {
         const q = k/across*2-1, rim = Math.abs(q)
-        const scallop = 1+(.26*Math.sin(t*13+(q<0 ? p2 : p3))+.42*(rnd()-.5))*rim
-        const w = q*wide*taper*scallop
+        const scallop = 1+(.26*Math.sin(t*13+(q<0 ? p2 : p3))+.42*rough(j,k))*rim
+        // Clumps slump unevenly, so the load is never symmetric about its twig.
+        const slump = fine ? .16*wide*Math.sin(t*7+p2)+.07*wide*Math.sin(t*19+p1) : 0
+        const w = q*wide*taper*scallop+slump*taper
         const dome = Math.sqrt(Math.max(0,1-q*q))
-        const lump = .82+.2*Math.sin(t*11+q*3+p3)+.24*(rnd()-.5)
+        const lump = .82+.2*Math.sin(t*11+q*3+p3)+.24*rough(k+31,j)
         const y = spine[1]+high*taper*swell*dome*lump-wide*taper*(.62*rim**1.7)*(1+.3*Math.sin(t*8+p2+q))
-        color.copy(shade).lerp(snow,Math.min(1,.12+.88*dome*(.8+.2*swell)))
+        // Near the lip the crust thins out and the needles beneath tint it.
+        const cover = Math.min(1,.12+.88*dome*(.8+.2*swell))
+        color.copy(shade).lerp(snow,fine ? cover*(.97+.2*rough(j+7,k+3)) : cover)
+        if (fine && rim>.8) color.lerp(needle,1.6*(rim-.8))
         vertex([spine[0]-s*w,y,spine[2]+c*w],color,light,u0+.035*q,v0+.38*t)
         if (!j || !k) continue
         const n = start+j*(across+1)+k
@@ -100,14 +110,15 @@ export function snowySpruce(rnd: Random) {
   }
 
   // A spray bends twice under its own load and folds down on both sides.
-  function frond(root: Vec, angle: number, length: number, width: number, drop: number, light: number) {
-    const c = Math.cos(angle), s = Math.sin(angle), roll = (rnd()-.5)*.7
+  // `dust` is the thin snow caught along the midrib, fading into bare needles.
+  function frond(root: Vec, angle: number, length: number, width: number, drop: number, light: number, dust = 0, roll = (rnd()-.5)*.7) {
+    const c = Math.cos(angle), s = Math.sin(angle)
     for (let j=0; j<=3; j++) {
       const t = j/3, r = length*t, y = root[1]-drop*(.45*t+.55*t*t)
       for (let k=-1; k<=1; k++) {
         const across = k*width
         const v = vertex([root[0]+c*r-s*across,y-width*(k*k*.55+k*roll),root[2]+s*r+c*across],
-          needle,light*(.72+.45*t),(k+1)*.5*(spray-2)/side,t*.985)
+          color.copy(needle).lerp(snow,dust*(k ? .3 : 1)*(1-.45*t)),light*(.72+.45*t),(k+1)*.5*(spray-2)/side,t*.985)
         if (j && k>-1) indices.push(v-4,v-3,v,v-4,v,v-1)
       }
     }
@@ -132,6 +143,15 @@ export function snowySpruce(rnd: Random) {
     const light = .6+.4*rnd()
     const at = (u: number): Vec => [c*length*u,height-sag*(.3*u+.7*u*u),s*length*u]
     frond(at(.02),angle,length*1.1,length*.4,sag*1.12,light)
+    if (fine) {
+      // Three overlapping tiers fan out of the limb's end and droop past the snow.
+      for (let j=0; j<5; j++) {
+        const vary = Math.sin(i*12.99+j*78.23)*.5, tier = j%3
+        const root = at(.62+.13*tier), reach = length*(.4-.06*tier+.08*vary)
+        root[1] -= length*(.05+.03*tier)
+        frond(root,angle+(j-2)*.36+.2*vary,reach,reach*.3,reach*(.62+.3*vary),light*(.8+.2*vary),.34-.09*tier,.3*vary)
+      }
+    }
     // Side sprays hang past the snow, so every rim ends in broken needles.
     const twigs = t>.88 ? 4 : 11
     for (let j=0; j<twigs; j++) {
@@ -139,7 +159,7 @@ export function snowySpruce(rnd: Random) {
       const reach = length*(.62-.3*u)*(.75+.5*rnd())
       const root = at(u)
       root[1] -= length*.035
-      frond(root,angle+sign*(.6+.6*rnd()),reach,reach*.34,reach*(.6+.6*rnd()),light*(.6+.35*rnd()))
+      frond(root,angle+sign*(.6+.6*rnd()),reach,reach*.34,reach*(.6+.6*rnd()),light*(.6+.35*rnd()),fine && j%3 ? .2 : 0)
     }
     if (rnd()<.1) continue
     // The load cracks across the limb into two or three pads. Dark needles show
@@ -150,7 +170,7 @@ export function snowySpruce(rnd: Random) {
     for (let j=0; j<pads; j++) {
       const to = j===pads-1 ? last : from+(last-from)/(pads-j)*(.8+.35*rnd())
       const taper = .72+.38*Math.sin(Math.PI*(from+to)/2)
-      const wide = length*(.13+.1*rnd())*taper, high = length*(.075+.065*rnd())*taper
+      const wide = length*(.13+.1*rnd())*taper*(fine ? 1.32 : 1), high = length*(.075+.065*rnd())*taper*(fine ? 1.4 : 1)
       mantle(at,angle+.16*(rnd()-.5),from,to,wide,high,light)
       from = to+.015+.05*rnd()
     }
@@ -160,7 +180,7 @@ export function snowySpruce(rnd: Random) {
       const root = at(.3+.3*rnd()), turn = angle+sign*(.65+.4*rnd())
       const reach = length*(.36+.16*rnd()), drop = reach*(.55+.4*rnd())
       const side = (u: number): Vec => [root[0]+Math.cos(turn)*reach*u,root[1]-drop*(.35*u+.65*u*u),root[2]+Math.sin(turn)*reach*u]
-      mantle(side,turn,.25,.95,reach*(.17+.08*rnd()),reach*(.13+.08*rnd()),light*.93)
+      mantle(side,turn,.25,.95,reach*(.17+.08*rnd())*(fine ? 1.3 : 1),reach*(.13+.08*rnd())*(fine ? 1.35 : 1),light*.93)
     }
   }
   const g = new THREE.BufferGeometry()

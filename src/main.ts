@@ -2,6 +2,7 @@ import { NoToneMapping, SRGBColorSpace, WebGLRenderer } from 'three'
 import { DPR_CAP } from './core/config'
 import { createContext, resize, run } from './core/engine'
 import type { Context } from './core/types'
+import { loadSurfaces } from './materials'
 import { createWorld } from './world'
 
 declare global {
@@ -30,40 +31,44 @@ function start() {
   document.body.prepend(renderer.domElement)
 
   const ctx = createContext(renderer, params)
-  window.northstar = ctx
+  const surfaces = loadSurfaces(params.get('quality') === 'low')
+  let disposed = false
   function fit() {
     resize(ctx, innerWidth, innerHeight, Math.min(devicePixelRatio, cap))
   }
 
   let stop: (() => void) | undefined
   function dispose() {
-    if (window.northstar !== ctx) return
+    if (disposed) return
+    disposed = true
     window.removeEventListener('resize', fit)
     renderer.domElement.removeEventListener('webglcontextrestored', fit)
-    delete window.northstar
+    if (window.northstar === ctx) delete window.northstar
     try {
       stop?.()
     } catch (error) {
       console.error(error)
     } finally {
+      surfaces.dispose()
       renderer.dispose()
       renderer.forceContextLoss()
       renderer.domElement.remove()
     }
   }
 
-  try {
+  function fail(error: unknown) {
+    dispose()
+    report(error)
+  }
+
+  surfaces.ready.then(() => {
+    if (disposed) return
     fit()
     window.addEventListener('resize', fit)
     renderer.domElement.addEventListener('webglcontextrestored', fit)
-    stop = run(ctx, createWorld(ctx), error => {
-      dispose()
-      report(error)
-    }, params)
-  } catch (error) {
-    dispose()
-    throw error
-  }
+    stop = run(ctx, createWorld(ctx), fail, params)
+    window.northstar = ctx
+  }).catch(fail)
 
   return dispose
 }

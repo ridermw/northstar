@@ -3,6 +3,7 @@ import type {Context,Part} from './core/types'
 import {BRIDGE_HALF,routeLength,sampleTrack} from './railway/route.ts'
 import {Batch} from './railway/batch.ts'
 import {randomStream} from './town/layout.ts'
+import {surface} from './materials.ts'
 import type {Pine} from './valley/pines.ts'
 
 // Offset is negative on the town-facing side of the return line. Set the
@@ -32,7 +33,7 @@ export function createEmbankment({scene,seed}:Context, groves:Pine[]):Part {
   const bank = new T.Group()
   bank.name='Northern shore'
   const random=randomStream(seed+9)
-  const positions:number[]=[],colors:number[]=[],indices:number[]=[]
+  const positions:number[]=[],colors:number[]=[],indices:number[]=[],uv:number[]=[]
   const color=new T.Color()
   const length=routeLength-2*BRIDGE_HALF
   const rows=Math.ceil(length/3.25)
@@ -47,6 +48,7 @@ export function createEmbankment({scene,seed}:Context, groves:Pine[]):Part {
       const y=slope(s,offset,station)
       const x=p.x-offset*f.z, z=p.z+offset*f.x
       positions.push(x,y,z)
+      uv.push((x+.23*z)/8,(-z+.23*x)/8)
       const forest=.45+.34*Math.sin(s/23+d/18)+.14*Math.sin(s/7-d/13)
       const shade=offset<-5 ? .63-.45*forest : .69+.14*forest
       color.setHex(y<0 && d>33 ? 0x566174 : 0xc9d6ec).multiplyScalar(shade*(.75+.25*random()))
@@ -70,7 +72,18 @@ export function createEmbankment({scene,seed}:Context, groves:Pine[]):Part {
   land.setAttribute('position',new T.Float32BufferAttribute(positions,3))
   land.setAttribute('color',new T.Float32BufferAttribute(colors,3))
   land.setIndex(indices);land.computeVertexNormals()
-  bank.add(new T.Mesh(land,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})))
+  const snowfield=surface('powder')
+  if(snowfield) land.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+  const bankMaterial=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
+  if(snowfield) {
+    bankMaterial.map=snowfield.color
+    bankMaterial.color.setScalar(2.28)
+    bankMaterial.normalMap=snowfield.normal
+    bankMaterial.normalScale.setScalar(.47)
+    bankMaterial.aoMap=snowfield.arm
+    bankMaterial.aoMapIntensity=.19
+  }
+  bank.add(new T.Mesh(land,bankMaterial))
   const station=new Batch()
   const platform = new T.Group()
   platform.name = 'Northstar station'
@@ -81,6 +94,30 @@ export function createEmbankment({scene,seed}:Context, groves:Pine[]):Part {
   const enamel = new T.MeshPhongMaterial({color:new T.Color(1.67,1.36,1.12),specular:0x493829,shininess:24})
   station.box(0x625856,0,29.76,-252,110,2.1,10)
   station.box(0xc7c2bc,0,30.89,-252,110,.21,10)
+  // The waiting area sees most of the foot traffic. Keep the raised white
+  // safety strip visible and the passenger contacts just above this surface.
+  const tracks=surface('tracks')
+  if(tracks) {
+    const deck=new T.PlaneGeometry(109.74,9.39,80,6).rotateX(-Math.PI/2)
+    const points=deck.getAttribute('position'),uvs=deck.getAttribute('uv')
+    const shades=[]
+    for(let i=0;i<points.count;i++) {
+      const x=points.getX(i),z=points.getZ(i)
+      uvs.setXY(i,(x+.34*z+.23*Math.cos(z*.87+x*.31))/6.6,(-z+.25*x+.13*Math.cos(x*.9))/6.6)
+      const wall=1-.39*T.MathUtils.smoothstep(z,1,4.7)
+      const arcade=1-.27*Math.exp(-((Math.sin(x*Math.PI/6)/.3)**2)-((z+1.6)**2)/2)
+      const warm=.46*Math.exp(-((z+2.9)**2)/4)*(.5-.5*Math.cos(x*Math.PI/3))
+      shades.push(wall*arcade+warm,wall*arcade+.41*warm,wall*arcade+.12*warm)
+    }
+    deck.setAttribute('color',new T.Float32BufferAttribute(shades,3))
+    const packed=new T.Mesh(deck,new T.MeshStandardMaterial({map:tracks.color,normalMap:tracks.normal,
+      normalScale:new T.Vector2(.89,.89),aoMap:tracks.arm,roughnessMap:tracks.arm,
+      vertexColors:true,roughness:.92,color:new T.Color(.94,.88,.87),polygonOffset:true,
+      polygonOffsetFactor:-.3,polygonOffsetUnits:-.6}))
+    packed.name='Packed platform snow'
+    packed.position.set(0,30.996,-251.76)
+    bank.add(packed)
+  }
   station.box(snow,0,31,-256.75,110,.12,.51)
   for (let x=-54.5;x<55;x++) {
     station.box(Math.floor(x)%2?0xb7aca1:0xa79b93,x,30.69,-257.01,.96,.35,.11)
@@ -141,7 +178,7 @@ export function createEmbankment({scene,seed}:Context, groves:Pine[]):Part {
     const count=16
     const first=poolPoints.length/3
     poolPoints.push(x,y,z)
-    poolColors.push(1,.47,.13,halo ? .48 : .56)
+    poolColors.push(1,.49,.17,halo ? .45 : .34)
     for(let ring=1;ring<=4;ring++) {
       const r=ring/4
       for(let j=0;j<count;j++) {
@@ -149,7 +186,7 @@ export function createEmbankment({scene,seed}:Context, groves:Pine[]):Part {
         const dx=Math.cos(a)*r, dy=Math.sin(a)*r
         if(halo) poolPoints.push(x+dx,y+dy,z)
         else poolPoints.push(x+dx*3.8,y,z+dy*(dy>0?4.2:1.44))
-        poolColors.push(1,.47,.13,halo ? .48*(1-r)**3 : .56*(1-r*r)**2)
+        poolColors.push(1,.49,.17,halo ? .45*(1-r)**3 : .34*(1-r*r)**3)
         const next=j===count-1?i-count+1:i+1
         if(ring===1) poolFaces.push(first,i,next)
         else poolFaces.push(i-count,i,next,next,next-count,i-count)

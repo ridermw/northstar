@@ -59,10 +59,14 @@ export function createWaterfront({ scene }: Context): Part {
   // The branches overhang the snow. There is deliberately no platform at the trunk.
   for(let i=0;i<15;i++) {
     const angle=2*Math.PI*i/15+.06*Math.sin(i*17)
-    const spread=10+4*Math.sin(i*1.61)
+    const spread=12+4*Math.sin(i*1.61)
     pools.place(Math.cos(angle)*16,.048,Math.sin(angle)*16,spread,.1,spread+1,0xff982c)
   }
-  pools.place(0,.038,28,12,.1,10,0xffbc65)
+  // The lower strands throw a broad amber wash towards the aisle. The off-centre
+  // pool at the courier's feet follows the lantern that casts both hero shadows.
+  pools.place(.4,.009,19.8,26,.1,27,0xce8149)
+  pools.place(-2.5,.009,30.2,10,.1,13,0xffbd76)
+  pools.place(1.8,.009,25.6,11,.1,9,0x98562e)
   for(let i=-15;i<=15;i++) {
     const x=12*i
     const lip=quayEdge(i), depth=lip-113

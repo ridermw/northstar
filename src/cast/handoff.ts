@@ -2,9 +2,10 @@ import * as T from 'three';
 import { makeCourier } from './courier.ts';
 import { Model, type Point } from './model.ts';
 import { portrait } from './portrait.ts';
-import { piping, sweep } from './tailor.ts';
+import { dust, fleece, knit, piping, sweep } from './tailor.ts';
 
-const red = 0xd82328, fur = 0xfff2d4, wool = 0xfff9ef, leather = 0x361e23;
+const red = 0xd82328, fur = 0xfff2d4, leather = 0x361e23;
+const scarlet = knit(red), ivory = fleece(fur), lining = fleece(0xfff9ef);
 export const gold = 0xffc560;
 
 export function compass(m: Model, [x, y, z]: Point, r: number) {
@@ -57,14 +58,15 @@ function gift(m: Model) {
 
 function greatcoat(suit: Model) {
   const copper = 0xc16a30, wine = 0x80152b;
-  sweep(suit, red, [
+  sweep(suit, scarlet, [
     [0, .468, 0, .453, .453], [0, .573, 0, .443, .443], [0, .741, 0, .414, .414],
-    [0, .842, 0, .383, .383, .55], [0, .936, 0, .376, .374, .54],
-    [0, 1.034, 0, .399, .373, .9], [0, 1.211, 0, .413, .347, .62],
+    [0, .791, 0, .405, .404, .77], [0, .842, 0, .383, .383, .55], [0, .936, 0, .376, .374, .54],
+    [0, .988, 0, .408, .381, .81], [0, 1.034, 0, .413, .388, .97], [0, 1.139, 0, .423, .368, .57],
+    [0, 1.211, 0, .413, .347, .62],
     [0, 1.36, 0, .287, .249, .4], [0, 1.43, 0, 0, 0],
   ], 40);
-  sweep(suit, fur, [
-    [0, .42, 0, .408, .408, .53], [0, .433, 0, .46, .46, .78], [0, .486, 0, .47, .47],
+  sweep(suit, ivory, [
+    [0, .42, 0, .408, .408, .53], [0, .438, 0, .457, .457, .78], [0, .486, 0, .47, .47],
     [0, .529, 0, .465, .465], [0, .548, 0, .433, .433, .79],
   ], 40, 2);
   suit.rod(0x732531, [0, .42, 0], [0, .432, 0], .41, .42, 32);
@@ -95,7 +97,7 @@ function greatcoat(suit: Model) {
     suit.add(new T.BoxGeometry(.046, .184, .033).rotateY(s * .758).translate(.279 * s, .893, .296), 0x753726);
     for (const y of [.828, .95]) suit.ball(copper, [.291 * s, y, .309], .01);
   }
-  sweep(suit, fur, [[0, .536, .444, .046, .02], [0, .663, .422, .046, .021], [0, .818, .396, .046, .02]]);
+  sweep(suit, ivory, [[0, .536, .444, .046, .02], [0, .663, .422, .046, .021], [0, .818, .396, .046, .02]]);
   for (const y of [.609, .693, .777]) suit.ball(copper, [0, y, .454 - (y - .609) * .165], .019);
   suit.box(copper, [0, .886, .406], .234, .128, .039);
   suit.box(gold, [0, .886, .425], .209, .102, .012);
@@ -106,14 +108,18 @@ function greatcoat(suit: Model) {
   suit.ball(0xfff6ac, [0, .886, .488], .011);
 
   // A short storm cape overlaps the sleeve heads, with a shearling roll at the neck.
-  sweep(suit, 0xaf172a, [
+  sweep(suit, knit(0xaf172a), [
     [0, 1.139, 0, .46, .36, .42], [0, 1.17, 0, .491, .377, .79],
     [0, 1.308, 0, .461, .345], [0, 1.4, 0, .373, .309], [0, 1.461, 0, .237, .229, .6],
   ], 36);
   piping(suit, copper, [0, 1.164, 0], .489, .013, .77);
   piping(suit, 0xffb15a, [0, 1.183, 0], .49, .006, .77);
-  piping(suit, fur, [0, 1.39, 0], .323, .086, .86);
+  piping(suit, ivory, [0, 1.39, 0], .323, .086, .86);
   for (const s of [-1, 1]) {
+    dust(suit, 6, t => {
+      const a = .78 + .54 * t;
+      return [.381 * s * Math.sin(a), 1.448 - .005 * Math.cos(a), .328 * Math.cos(a)];
+    }, .013);
     suit.curve(wine, .011, [.347 * s, 1.183, .265], [.341 * s, 1.271, .251], [.271 * s, 1.394, .21]);
     suit.curve(0xff9745, .006, [.336 * s, 1.183, .276], [.33 * s, 1.271, .26], [.263 * s, 1.394, .218]);
     suit.ball(copper, [.302 * s, 1.255, .283], .033);
@@ -147,53 +153,64 @@ function santa(parent: T.Group, material: T.Material) {
       const a = i * .36;
       suit.ball(0xc79259, [toe + .154 * Math.sin(a), .084, .078 + .228 * Math.cos(a)], .005, .005, .006, 5);
     }
-    suit.rod(fur, [x, .352, 0], [x, .398, 0], .151, .146, 16);
+    suit.rod(ivory, [x, .352, 0], [x, .398, 0], .151, .146, 16);
+    dust(suit, 7, t => {
+      const a = s * (.81 * t - .28);
+      return [toe + .153 * Math.sin(a), .087, .078 + .226 * Math.cos(a)];
+    }, .008);
   }
   greatcoat(suit);
   const elbow: Point = [-.474, .626, .059];
-  sweep(suit, red, [
-    [...elbow, .119, .126, .68], [-.483, .891, .021, .141, .139],
+  sweep(suit, scarlet, [
+    [...elbow, .119, .126, .68], [-.488, .715, .045, .137, .125, .83],
+    [-.485, .758, .036, .126, .127, .7], [-.483, .891, .021, .141, .139],
     [-.419, 1.151, .016, .164, .155], [-.367, 1.264, 0, .152, .145, .72],
     [-.302, 1.318, 0, .112, .112, .58],
   ], 18);
-  suit.ball(0xb91e2d, elbow, .132);
-  sweep(suit, red, [
+  suit.ball(knit(0xb91e2d), elbow, .132);
+  sweep(suit, scarlet, [
     [.298, 1.243, 0, .15, .154, .49], [.392, 1.239, .011, .172, .169, .9],
     [.471, 1.2, .037, .153, .154], [.547, 1.146, .067, .13, .133, .77],
   ], 18);
-  suit.ball(red, [.535, 1.15, .068], .135);
+  suit.ball(scarlet, [.535, 1.15, .068], .135);
   suit.mesh('Santa', material, parent);
 
   const sleeve = new Model();
-  sleeve.rod(red, [0, 0, 0], [0, .195, 0], .12, .091, 16);
+  sleeve.rod(scarlet, [0, 0, 0], [0, .195, 0], .12, .091, 16);
   sleeve.rod(0xa31929, [0, .083, 0], [0, .129, 0], .116, .114, 16);
   piping(sleeve, gold, [0, .107, 0], .116, .007);
-  sleeve.rod(fur, [0, .13, 0], [0, .189, 0], .114, .109, 18);
-  piping(sleeve, wool, [0, .177, 0], .095, .018);
+  sleeve.rod(ivory, [0, .13, 0], [0, .189, 0], .114, .109, 18);
+  piping(sleeve, lining, [0, .177, 0], .095, .018);
   sleeve.rod(0x891324, [0, .189, 0], [0, .283, 0], .079, .062, 16);
   const wrist = sleeve.mesh('Receiving sleeve', material, parent, elbow);
   const glove = new Model();
-  glove.ball(0x9b1326, [0, -.02, .009], .137, .081, .151, 18);
-  glove.ball(0x781927, [.043, -.029, -.071], .105, .086, .119, 14);
-  glove.ball(0xbe1c2e, [.181, .038, .047], .046, .095, .057, 14, -.47);
-  glove.ball(0xac1324, [.132, -.018, .043], .065, .051, .061, 12);
-  glove.ball(0xc41e2d, [.026, .021, .158], .095, .049, .051, 16);
-  glove.ball(0xb31626, [.035, .063, .182], .084, .049, .035, 16, .15);
+  glove.ball(knit(0x9b1326), [0, -.02, .009], .137, .081, .151, 18);
+  glove.ball(knit(0x781927), [.043, -.029, -.071], .105, .086, .119, 14);
+  glove.ball(knit(0xbe1c2e), [.181, .038, .047], .046, .095, .057, 14, -.47);
+  glove.ball(knit(0xac1324), [.132, -.018, .043], .065, .051, .061, 12);
+  glove.ball(knit(0xc41e2d), [.026, .021, .158], .095, .049, .051, 16);
+  glove.ball(knit(0xb31626), [.035, .063, .182], .084, .049, .035, 16, .15);
   glove.curve(0xed8146, .006, [-.048, .052, .191], [.01, .047, .214], [.077, .055, .209], [.115, .076, .189]);
   glove.curve(0xf99b57, .005, [-.087, -.026, .129], [-.028, -.018, .176], [.053, -.016, .182], [.122, .014, .131]);
   const receiving = glove.mesh('Parcel glove', material, parent);
   const arm = new Model();
-  sweep(arm, red, [
-    [0, 0, 0, .129, .129, .76], [0, .095, .012, .14, .14], [0, .203, .033, .119, .119],
+  sweep(arm, scarlet, [
+    [0, 0, 0, .129, .129, .76], [0, .08, .012, .14, .14], [0, .115, .018, .131, .131, .91],
+    [0, .142, .021, .121, .124, .68], [0, .175, .028, .129, .128], [0, .203, .033, .119, .119],
     [0, .23, .038, .112, .112, .73], [0, .322, .056, .107, .107, .58],
   ], 16);
   arm.curve(0x8d1723, .006, [0, .042, .138], [0, .126, .153], [0, .236, .153]);
   arm.rod(0xa31929, [0, .211, .037], [0, .275, .049], .121, .116, 16);
   arm.rod(gold, [0, .23, .04], [0, .244, .043], .123, .123, 16);
-  arm.rod(wool, [0, .268, .05], [0, .36, .07], .128, .131, 18);
-  for (const y of [.274, .35]) piping(arm, fur, [0, y, y * .18], .113, .023);
-  arm.ball(0xa71a27, [0, .459, .082], .105, .147, .076, 14);
-  arm.ball(0xb41d2c, [-.084, .425, .114], .05, .088, .051, 10, .45);
+  arm.rod(lining, [0, .268, .05], [0, .36, .07], .128, .131, 18);
+  for (const y of [.274, .35]) piping(arm, ivory, [0, y, y * .18], .113, .023);
+  arm.ball(knit(0xa71a27), [0, .459, .082], .105, .147, .076, 14);
+  arm.ball(knit(0xb41d2c), [-.084, .425, .114], .05, .088, .051, 10, .45);
+  arm.curve(0xf27a50, .004, [.08, .379, .078], [.104, .461, .078], [.074, .559, .082],
+    [0, .604, .082], [-.075, .56, .082], [-.099, .492, .082]);
+  for (const x of [-.026, 0, .026]) {
+    arm.curve(0xcd4141, .004, [x, .401, .013], [.88 * x, .46, .006], [.68 * x, .482, .008]);
+  }
   arm.ball(0x772434, [.008, .468, .15], .07, .078, .016, 14, -.24);
   arm.ball(0xd05e34, [.008, .468, .157], .064, .07, .016, 14, -.24);
   for (let i = 0; i < 12; i++) {
@@ -227,6 +244,7 @@ export function landing(step: number) {
 export function handoff(parent: T.Group, material: T.Material) {
   const { waving, receiving, wrist, head, gaze, beard } = santa(parent, material);
   const up = new T.Vector3(0, 1, 0), reach = new T.Vector3();
+  const forearm = new T.Vector3(0, .459, .082).normalize();
   const { courier, torso, arms, messenger, glance } = makeCourier(parent, material);
   courier.rotation.y = walk.yaw;
   const legs = [-1, 1].map(side => {
@@ -294,7 +312,8 @@ export function handoff(parent: T.Group, material: T.Material) {
     const read = ease(57, 59) - ease(61, 63);
     messenger.position.z = -.052 * (1 - transfer) - .019 * watch;
     messenger.position.y = .827 + .036 * watch - torso.position.y;
-    messenger.rotation.x = -.17 - .22 * watch + .095 * Math.sin(transfer * Math.PI) + .036 * Math.sin(beat) - .74 * pitch;
+    const nod = ease(59.97, 60.39) - ease(60.39, 60.93);
+    messenger.rotation.x = -.17 - .22 * watch + .121 * nod + .036 * Math.sin(beat) - .74 * pitch;
     messenger.rotation.y = -.19 + .137 * watch + .055 * Math.sin(2.1 * time);
     messenger.rotation.z = .05 * Math.sin(beat) - .064 * read;
     const squint = ease(55.71, 55.8) - ease(55.84, 55.95) + ease(60.42, 60.52) - ease(60.56, 60.73);
@@ -303,17 +322,26 @@ export function handoff(parent: T.Group, material: T.Material) {
     const blink = ease(57.28, 57.37) - ease(57.4, 57.52) + ease(61.16, 61.25) - ease(61.27, 61.41);
     gaze.scale.y = 1 - .91 * blink;
     gaze.position.set(-.008 * watch, .224 - .011 * read - .005 * blink, .283);
-    head.rotation.y = -.58 * watch + .068 * Math.sin(1.4 * time);
-    head.rotation.x = .14 * watch + .212 * read + .061 * Math.sin(transfer * 2 * Math.PI);
+    const thanks = ease(60.44, 60.99) - ease(60.99, 61.74);
+    head.rotation.y = -.58 * watch + .068 * Math.sin(1.4 * time) + .024 * thanks;
+    head.rotation.x = .14 * watch + .212 * read + .061 * Math.sin(transfer * 2 * Math.PI) + .084 * thanks;
     head.rotation.z = .055 * watch - .073 * Math.sin(transfer * Math.PI);
     // The loose ends hang against the mantle instead of following the chin into it.
     beard.rotation.x = -.11 - head.rotation.x * 1.19;
     beard.rotation.y = -.58 * head.rotation.y;
-    beard.rotation.z = .21 * transfer * watch;
+    beard.rotation.z = .21 * transfer * watch + .036 * thanks;
+    // Finish greeting the courier, then bring the free hand to his heart.
+    // Bend forward before crossing the chest so the cuff clears the cape.
+    const lower = ease(56.82, 58.83) - ease(61.5, 63.46);
+    const across = ease(57.64, 59.31) - ease(61.09, 62.75);
     const wave = Math.sin(4.8 * time + .54 * Math.sin(time * 1.9));
-    waving.rotation.z = -.42 - .43 * read + (.4 - .295 * read) * wave;
-    waving.rotation.x = .12 + .29 * read + .094 * Math.sin(4.8 * time - 1.1);
-    waving.rotation.y = .22 * wave;
+    waving.position.z = .07 + .108 * across;
+    waving.rotation.set(
+      T.MathUtils.lerp(.12 + .094 * Math.sin(4.8 * time - 1.1), 1.36 - .09 * thanks, lower),
+      T.MathUtils.lerp(.22 * wave, -.31, across),
+      T.MathUtils.lerp(-.42 + .4 * wave * (1 - lower), .921 + .037 * thanks, across),
+    );
+    waving.rotateOnAxis(forearm, 1.54 * across);
     receiving.rotation.z = -.06 * Math.sin(transfer * Math.PI);
     receiving.position.set(-.668 + .066 * transfer, .654 + .096 * ease(57.82, 58.67) + .119 * transfer, .33 + .064 * transfer);
     reach.subVectors(receiving.position, wrist.position);

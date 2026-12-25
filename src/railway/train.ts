@@ -1,5 +1,7 @@
 import * as THREE from 'three'
 import { Batch } from './batch.ts'
+import { surface } from '../materials.ts'
+import { Platework, plateMaterial } from './plate.ts'
 import { CAR_OFFSETS, locomotiveDistance, routeLength, sampleTrack } from './route.ts'
 
 const iron = 0x151826, black = 0x0b0e16, graphite = 0x353949, steel = 0x92939a
@@ -102,9 +104,10 @@ function coach(b: Batch, index: number) {
   }
 }
 
-function tender(b: Batch) {
+function tender(b: Batch, plate?: Platework) {
   underframe(b, 7.84, 2.42)
-  b.box(iron, 0, 2.57, 0, 7.66, 2.71, 3.32)
+  if (plate) plate.box(0, 2.57, 7.66, 2.71, 3.32, 1)
+  else b.box(iron, 0, 2.57, 0, 7.66, 2.71, 3.32)
   b.box(black, 0, 3.91, 0, 7.84, 0.19, 3.43)
   b.oval(black, -0.1, 3.86, 0, 3.46, 0.64, 1.51)
   for (let i = 0; i < 45; i++) {
@@ -137,14 +140,20 @@ export const lamps = [
   { x: 6.88, y: 1.7, z: -1.06, r: 0.23 },
 ]
 
-function locomotive(b: Batch) {
+function locomotive(b: Batch, plate?: Platework) {
   b.box(black, -0.14, 1.33, 0, 14.65, 1.04, 1.67)
   b.box(iron, -0.4, 1.96, 0, 14.04, 0.26, 3.59)
-  b.box(iron, -5.58, 3.41, 0, 3.23, 2.99, 3.36)
+  if (plate) plate.box(-5.58, 3.41, 3.23, 2.99, 3.36, 0.59)
+  else b.box(iron, -5.58, 3.41, 0, 3.23, 2.99, 3.36)
   b.box(black, -5.58, 4.94, 0, 3.81, 0.27, 3.86)
   b.barrel(graphite, -5.58, 5, 3.82, 0.34, 1.93)
-  b.cyl(0x222634, 0.83, 3.44, 0, 1.38, 10.42, 'x')
-  b.cyl(black, 5.19, 3.44, 0, 1.408, 1.93, 'x')
+  if (plate) {
+    plate.drum(0.83, 3.44, 1.38, 10.42, 1)
+    plate.drum(5.19, 3.44, 1.408, 1.93, 0.42)
+  } else {
+    b.cyl(0x222634, 0.83, 3.44, 0, 1.38, 10.42, 'x')
+    b.cyl(black, 5.19, 3.44, 0, 1.408, 1.93, 'x')
+  }
   for (const side of sides) {
     b.cyl(steel, 0.78, 4.09, side * 1.237, 0.022, 9.92, 'x')
     b.cyl(graphite, 0.78, 4.028, side * 1.278, 0.042, 9.92, 'x')
@@ -165,7 +174,8 @@ function locomotive(b: Batch) {
     }
   }
   for (const x of [-2.59, -0.46, 2.1]) {
-    b.cyl(black, x, 4.97, 0, 0.54, 0.71)
+    if (plate) plate.drum(x, 4.97, 0.54, 0.71, 0.49, true)
+    else b.cyl(black, x, 4.97, 0, 0.54, 0.71)
     b.oval(iron, x, 5.33, 0, 0.54, 0.21, 0.54)
     b.cyl(graphite, x, 5.34, 0, 0.57, 0.08)
     b.cyl(gunmetal, x, 4.84, 0, 0.59, 0.062)
@@ -178,7 +188,8 @@ function locomotive(b: Batch) {
   }
   b.cyl(bronze, 0.88, 5.03, 0, 0.11, 0.66)
   b.cyl(gold, 0.88, 5.3, 0, 0.145, 0.085)
-  b.cyl(black, STACK_X, 5.44, 0, 0.46, 1.68)
+  if (plate) plate.drum(STACK_X, 5.44, 0.46, 1.68, 0.41, true)
+  else b.cyl(black, STACK_X, 5.44, 0, 0.46, 1.68)
   for (let i = 0; i < 5; i++) {
     b.cyl(iron, STACK_X, 5.785 + i * 0.055, 0, 0.469 + 0.005 * i * i, 0.062)
     b.cyl(black, STACK_X, 5.158 - i * 0.051, 0, 0.463 + 0.006 * i * i, 0.058)
@@ -261,6 +272,13 @@ function locomotive(b: Batch) {
       b.cyl(i % 5 ? graphite : bronze, -7.14 + i * 0.36, 1.9, side * 1.799, 0.034, 0.045, 'z')
     }
     b.cyl(gunmetal, 0.95, 3.68, side * 1.548, 0.045, 10.3, 'x')
+    // Fix the handrail and bypass pipes to the boiler jacket between bands.
+    for (const x of [-3.29, -1.66, 0.22, 2.53, 4.83]) {
+      b.cyl(graphite, x, 3.68, side * 1.45, 0.043, 0.27, 'z')
+      b.cyl(bronze, x, 3.68, side * 1.55, 0.063, 0.068, 'x')
+      b.box(iron, x, 2.33, side * 1.26, 0.093, 0.54, 0.12)
+      b.cyl(iron, x, 2.39, side * 1.065, 0.056, 0.58, 'z')
+    }
     b.cyl(black, 0.67, 2.39, side * 1.27, 0.114, 9.78, 'x')
     b.cyl(graphite, 0.13, 2.65, side * 1.36, 0.053, 8.64, 'x')
     for (const x of [-2.74, -1.19, 1.82, 3.56]) {
@@ -268,6 +286,11 @@ function locomotive(b: Batch) {
     }
     b.box(graphite, 4.75, 2.59, side * 1.36, 0.75, 0.107, 0.11, 0, -0.46)
     b.cyl(graphite, 5.09, 2.27, side * 1.36, 0.063, 0.42)
+    // A slotted ashpan under the cab throws a little light on the rear driver.
+    b.box(iron, -4.79, 1.39, side * 0.91, 1.81, 0.88, 0.42)
+    for (let slot = 0; slot < 5; slot++) {
+      b.box(slot === 2 ? 0xff9c40 : 0xda4815, -5.26 + slot * 0.19, 1.42, side * 1.126, 0.095, 0.23, 0.035, 0, 0, true)
+    }
     b.box(graphite, 6.25, 1.69, side * 1.72, 1.34, 0.125, 0.15, 0, -0.8)
     b.cyl(iron, 5.55, 1.07, side * 1.4, 0.36, 1.53, 'x')
     for (const x of [4.83, 6.28]) {
@@ -285,6 +308,8 @@ function locomotive(b: Batch) {
     }
     for (const x of drivers) {
       b.cyl(black, x, wheelRadius, side * 1.01, wheelRadius, 0.23, 'z')
+      b.cyl(gunmetal, x, wheelRadius, side * 1.11, wheelRadius - 0.007, 0.042, 'z')
+      b.cyl(black, x, wheelRadius, side * 1.127, wheelRadius - 0.055, 0.018, 'z')
       b.hoop(scarlet, x, wheelRadius, side * 1.15, wheelRadius - 0.06)
       b.cyl(scarlet, x, wheelRadius, side * 1.2, 0.23, 0.22, 'z')
       b.cyl(steel, x, wheelRadius, side * 1.33, 0.098, 0.07, 'z')
@@ -293,7 +318,7 @@ function locomotive(b: Batch) {
 }
 
 function runningGear(engine: THREE.Group, material: THREE.Material) {
-  const spokes = new THREE.InstancedMesh(new THREE.BoxGeometry(1.62, 0.064, 0.1), new THREE.MeshPhongMaterial({ color: scarlet, emissive: 0x360402 }), drivers.length * 2 * 7)
+  const spokes = new THREE.InstancedMesh(new THREE.BoxGeometry(1.62, 0.064, 0.1), new THREE.MeshPhongMaterial({ color: scarlet, emissive: 0x440904 }), drivers.length * 2 * 7)
   engine.add(spokes)
   const gears = sides.map(side => {
     const group = new THREE.Group()
@@ -383,14 +408,17 @@ function fresnelLens() {
 
 export function buildTrain(parent: THREE.Group, seed = 1225) {
   const metal = enamel(seed)
+  const scans = surface('iron')
   const faces = [7.465, 3.92, 6.14]
   const cars = CAR_OFFSETS.map((offset, index) => {
     const group = new THREE.Group()
     group.name = index === 0 ? 'Locomotive' : index === 1 ? 'Tender' : `Coach ${index - 1}`
     const b = new Batch()
-    if (index === 0) locomotive(b)
-    else if (index === 1) tender(b)
+    const plate = scans && index < 2 ? new Platework() : undefined
+    if (index === 0) locomotive(b, plate)
+    else if (index === 1) tender(b, plate)
     else coach(b, index)
+    if (plate && scans) plate.finish(group, plateMaterial(scans, index === 1))
     const face = faces[Math.min(index, 2)]
     for (const end of sides) {
       const other = index - end

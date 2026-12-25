@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Frustum, Matrix4, PerspectiveCamera, Scene, Vector3 } from 'three'
 import { heightAt, createEnvironment } from './index.ts'
+import { inletDistance } from '../coast.ts'
 import { tour } from '../director/tour.ts'
 
 test('repeated height samples, level town, open water and clear approach', () => {
@@ -63,7 +64,7 @@ test('quality thins the same forest; a reload never duplicates snow', () => {
         p.setFromMatrixPosition(matrix)
         assert.ok(Math.abs(p.z-280-.24*p.x) >= 6)
         if (frustum.containsPoint(p)) treesInFrame++
-        if (stand.name === 'Framing firs') {
+        if (/^(Framing|Viaduct) firs$/.test(stand.name)) {
           const tip = new Vector3(0, 1, 0).applyMatrix4(matrix).project(camera)
           framing.push({ tip, foot: p.clone() })
         }
@@ -100,14 +101,14 @@ test('quality thins the same forest; a reload never duplicates snow', () => {
 test('the ridge camera clears the near spruces and cornice in both directions', () => {
   const camera = new PerspectiveCamera(36, 16/9), scene = new Scene(), matrix = new Matrix4()
   const part = createEnvironment({ camera, scene, seed: 1225, clock: { time: 0 } }, 'low')
-  const stand = scene.children[0].children.find(o => o.name === 'Framing firs')
   const trees = []
-  for (let i = 0; i < stand.count; i++) {
+  for (const stand of scene.children[0].children.filter(o => /^(Framing|Viaduct) firs$/.test(o.name))) for (let i = 0; i < stand.count; i++) {
     stand.getMatrixAt(i, matrix)
     const e = matrix.elements
     trees.push({ x: e[12], y: e[13], z: e[14], h: e[5], width: Math.hypot(e[0], e[2]) })
   }
   part.dispose()
+  assert.equal(trees.length, 4)
   for (let t = 66; t < 111; t += .1) {
     tour(camera, t % 90)
     const { x, y, z } = camera.position
@@ -139,4 +140,51 @@ test('the opening shows a jagged skyline under a clear strip of sky', () => {
   const sky = tops.reduce((a, b) => a + b) / tops.length
   assert.ok(sky > .06 && sky < .09, `Sky: ${sky}`)
   assert.ok(Math.max(...tops) - Math.min(...tops) > .05)
+})
+
+test('the north-east cove cuts a short beach and leaves the old town level', () => {
+  let water = 0, level = 0
+  for (let x = -188; x <= 188; x += 2) for (let z = -123; z <= 113; z += 2) {
+    const d = inletDistance(x, z), y = heightAt(x, z)
+    if (d <= 0) { assert.equal(Math.abs(y), 0, `Dip at ${x}, ${z}`); level++ }
+    else if (d >= 6) { assert.equal(y, -8); water++ }
+    else assert.ok(y <= 0 && y >= -8)
+  }
+  assert.ok(water > 1000 && level > 10000)
+  // Walk into the cove. The bank must never rise again.
+  let last = 0
+  for (let x = 60; x < 185; x += .5) {
+    const y = heightAt(x, -90)
+    assert.ok(y <= last && last - y < 1.6, `Step at ${x}`)
+    last = y
+  }
+})
+
+test('the town mesh follows the cove without a seam or excess detail', () => {
+  const scene = new Scene()
+  const part = createEnvironment({ scene, seed: 1225, clock: { time: 0 } }, 'low')
+  const land = scene.children[0].children[2].geometry
+  const p = land.getAttribute('position'), index = land.index
+  // Compare the drawn faces with the surface used by the street planners.
+  let area = 0, faces = 0, error = 0, total = 0
+  for (let i = 0; i < index.count; i += 3) {
+    const [a, b, c] = [0, 1, 2].map(k => new Vector3().fromBufferAttribute(p, index.getX(i + k)))
+    const mid = a.clone().add(b).add(c).divideScalar(3)
+    if (mid.x < 60 || mid.x > 188 || mid.z < -123 || mid.z > 20) continue
+    // Loose rocks along the tideline share this draw but stand off the surface.
+    if ([a, b, c].some(v => Math.abs(Math.max(v.y, -8) - heightAt(v.x, v.z)) > .01)) continue
+    faces++
+    const miss = Math.abs(Math.max(mid.y, -8) - heightAt(mid.x, mid.z))
+    error = Math.max(error, miss)
+    total += miss
+    if (Math.max(a.y, b.y, c.y) === 0 && Math.min(a.y, b.y, c.y) === 0)
+      area += Math.abs((b.x-a.x)*(c.z-a.z) - (c.x-a.x)*(b.z-a.z)) / 2
+  }
+  let expected = 0
+  for (let x = 60.5; x < 188; x++) for (let z = -122.5; z < 20; z++) if (inletDistance(x, z) <= 0) expected++
+  part.dispose()
+  assert.ok(area > expected * .85 && area < expected * 1.03, `Level ground ${area} of ${expected}`)
+  assert.ok(faces < 9000, `Cove faces: ${faces}`)
+  // The bank drops 12 m in 6 m, so single faces on its tight bends cut corners.
+  assert.ok(error < 2.5 && total / faces < .12, `Surface error: ${error}, mean ${total / faces}`)
 })

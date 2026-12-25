@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { Model, type Point } from './model.ts';
-import { sweep } from './tailor.ts';
+import { dust, fleece, knit, sweep } from './tailor.ts';
 
 const cream = 0xffefd7, silver = 0xdacce0, copper = 0xce7438, brass = 0xffc85c;
 
@@ -45,14 +45,15 @@ function whiskers(face: Model, locks: Model) {
 }
 
 function cap(face: Model) {
-  sweep(face, 0xc71a28, [
-    [0, .34, 0, .298, .276, .5], [0, .452, 0, .304, .274, .77],
+  sweep(face, knit(0xc71a28), [
+    [0, .34, 0, .298, .276, .5], [0, .452, 0, .304, .274, .77], [.009, .488, -.003, .278, .256, .83],
     [.026, .539, -.008, .234, .222], [.109, .612, -.022, .158, .17],
     [.224, .619, -.023, .105, .114, .91], [.321, .547, -.009, .066, .067, .79], [.394, .414, .038, .018, .022, .44],
   ], 28);
   face.curve(0x981c2d, .009, [0, .448, .271], [.026, .539, .215], [.109, .612, .15],
     [.224, .619, .092], [.321, .547, .059], [.394, .414, .057]);
   face.curve(0xf2693c, .004, [.012, .448, .273], [.038, .539, .215], [.121, .612, .15], [.224, .612, .092]);
+  dust(face, 9, t => [.032 + .095 * t, .751 + .003 * Math.sin(t * Math.PI), .01 + .015 * Math.sin(13 * t)], .014);
   // A pair of evergreen sprigs tucked into the turn-up.
   for (const s of [-1, 1]) {
     const tip: Point = [.191 + s * .097, .568 - .03 * s, .155 - s * .047];
@@ -67,15 +68,20 @@ function cap(face: Model) {
     face.ball(0x9a1c27, [x, y, z], .024);
     face.ball(brass, [x, y + .008, z + .021], .006);
   }
-  face.add(new T.TorusGeometry(.261, .073, 12, 40).rotateX(Math.PI / 2).rotateZ(-.055).translate(0, .396, 0), 0xf2d7b4);
+  const trim = fleece(cream);
+  face.add(new T.TorusGeometry(.261, .073, 12, 40).rotateX(Math.PI / 2).rotateZ(-.055).translate(0, .396, 0), fleece(0xf2d7b4));
   for (let i = 0; i < 36; i++) {
     const a = i * Math.PI / 18, r = .052 + .005 * Math.sin(2.6 * i);
-    face.ball(cream, [.291 * Math.sin(a), .399 - .015 * Math.sin(a), .29 * Math.cos(a)], r, .069, r, 8, -.3);
+    face.ball(trim, [.291 * Math.sin(a), .399 - .015 * Math.sin(a), .29 * Math.cos(a)], r, .067 + .005 * Math.sin(3.52 * i), r, 10, -.3);
   }
-  face.ball(cream, [.397, .407, .042], .107, .112, .105, 14);
+  dust(face, 10, t => {
+    const a = -.93 + .58 * t;
+    return [.304 * Math.sin(a), .459 - .015 * Math.sin(a), .304 * Math.cos(a)];
+  });
+  face.ball(trim, [.397, .407, .042], .107, .112, .105, 14);
   for (let i = 0; i < 13; i++) {
     const a = i * 2.4, z = i / 6 - 1, r = .077 * Math.sqrt(1 - z * z);
-    face.ball(cream, [.397 + r * Math.cos(a), .407 + r * Math.sin(a), .042 + .078 * z], .041, .046, .042, 7);
+    face.ball(trim, [.397 + r * Math.cos(a), .407 + r * Math.sin(a), .042 + .078 * z], .041, .046, .042, 7);
   }
 }
 

@@ -1,3 +1,5 @@
+import { inletDistance } from '../coast.ts'
+
 export function randomStream(seed: number) {
   let state = seed >>> 0
   return () => {
@@ -17,6 +19,11 @@ export function overlaps(a: Footprint, b: Footprint) {
   return Math.abs(a.x - b.x) < a.halfX + b.halfX && Math.abs(a.z - b.z) < a.halfZ + b.halfZ
 }
 
+// Sample the corners, edges and centre: the inlet can bite into one side only.
+export function clearOfInlet({ x, z, halfX, halfZ }: Footprint) {
+  return [-1, 0, 1].every(dx => [-1, 0, 1].every(dz => inletDistance(x + dx * halfX, z + dz * halfZ) <= -3))
+}
+
 export function clearOfRoutes(f: Footprint) {
   const dx = Math.abs(f.x) - f.halfX, dz = Math.abs(f.z) - f.halfZ
   return dx >= 5 && dz >= 5 && Math.hypot(dx, dz) >= plazaRadius &&
@@ -32,11 +39,14 @@ export function townLots(seed: number) {
     for (const side of [-1, 1]) {
       for (const col of [14.5, 36, 53, 70, 87, 104, 121, 138, 155, 173]) {
         const x = side * (col + (random() - 0.5) * (col < 40 ? 0.6 : 3.4))
-        const z = row + (random() - 0.5) * (row === -109 ? 1 : 3.5)
+        // The harbour streets bend with the old shoreline. Neighbours move
+        // together, so party walls still meet while the rows lose their ruler.
+        const bend = row > 50 ? 2.6 * Math.sin(x / 21 + 0.6) - 1.1 + 1.2 * Math.sin(x / 9.5 + row) : 0
+        const z = row + bend + (random() - 0.5) * (row === -109 ? 1 : 3.5)
         const factory = col > 115 && row < 55 && random() < 0.53
         const turned = col > 40 && (random() < 0.25 || (col === 70 && Math.abs(row) < 40))
         const yaw = (turned ? -side * Math.PI / 2 : z > 0 && random() < 0.55 ? Math.PI : 0)
-          + (random() - 0.5) * 0.14
+          + (random() - 0.5) * 0.14 - (row > 50 ? 0.11 * Math.cos(x / 21 + 0.6) : 0)
         const w = col < 20 ? 7.1 : (factory ? 10 : 8.2) + random() * 2.7
         const d = 10.7 + random() * 2.9
         const c = Math.abs(Math.cos(yaw)), s = Math.abs(Math.sin(yaw))
@@ -58,7 +68,7 @@ export function townLots(seed: number) {
       }
     }
   }
-  return lots
+  return lots.filter(clearOfInlet)
 }
 
 // The north arc faces the arriving camera. Try successively deeper setbacks

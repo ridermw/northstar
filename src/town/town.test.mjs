@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Matrix4, Scene, Vector3 } from 'three'
+import { Matrix4, Scene, ShaderLib, Texture, Vector3 } from 'three'
+import { loadSurfaces } from '../materials.ts'
 import { createTown } from './index.ts'
 import { TownKit } from './batches.ts'
 import { greatFir, spread } from './fir.ts'
-import { annexLots, chapel, clearOfRoutes, hall, marketLots, overlaps, plazaRadius, townLots, treeRadius } from './layout.ts'
+import { inletDistance } from '../coast.ts'
+import { annexLots, chapel, clearOfInlet, clearOfRoutes, hall, marketLots, overlaps, plazaRadius, townLots, treeRadius } from './layout.ts'
 
 test('lots have room for overhangs and keep the plaza and approach lanes open', () => {
   assert.deepEqual(townLots(1225), townLots(1225))
@@ -178,4 +180,66 @@ test('many town roofs have an off-centre ridge while every slope still meets its
   }
   assert.ok(uneven > 120, `${uneven} asymmetrical roofs of ${gables.count / 2}`)
   town.dispose()
+})
+
+test('full detail borrows the shared maps without extra draws and never disposes them', async () => {
+  const context = scene => ({ scene, seed: 1225, renderer: { domElement: { height: 1080 } } })
+  const plain = new Scene()
+  const low = createTown(context(plain))
+  const count = plain.children[0].children.length
+  low.dispose()
+  const loaded = []
+  let freed = 0
+  const bank = loadSurfaces(false, { loadAsync: async () => {
+    const map = new Texture()
+    map.addEventListener('dispose', () => freed++)
+    loaded.push(map)
+    return map
+  } })
+  await bank.ready
+  try {
+    const scene = new Scene(), town = createTown(context(scene))
+    const { children } = scene.children[0]
+    assert.equal(children.length, count)
+    const materials = new Set(children.map(o => o.material).filter(m => m.isMeshStandardMaterial))
+    assert.equal(materials.size, 4)
+    for (const material of materials) {
+      const { vertexShader, fragmentShader } = ShaderLib.physical
+      const shader = { uniforms: {}, vertexShader, fragmentShader }
+      material.onBeforeCompile(shader, {})
+      const maps = Object.values(shader.uniforms).map(u => u.value)
+      assert.equal(maps.length, 5)
+      assert.ok(maps.every(map => loaded.includes(map)))
+      // Each hook must survive in the current Three.js shader source.
+      assert.match(shader.vertexShader, /finish = vec3/)
+      assert.match(shader.fragmentShader, /textureGrad\(grainColor/)
+      assert.match(shader.fragmentShader, /normal = relief\(/)
+    }
+    town.dispose()
+    assert.equal(freed, 0)
+  } finally {
+    bank.dispose()
+  }
+})
+
+test('every parcel has a contact shadow on the snow inside the reserve', () => {
+  const kit = new TownKit(), contacts = greatFir(kit, 1225)
+  assert.ok(contacts.length >= 30)
+  for (const { x, z, w, d } of contacts) assert.ok(Math.hypot(x, z) + Math.hypot(w, d) / 2 < treeRadius)
+})
+
+test('the north-east cove stays open while the streets around it remain', () => {
+  assert.ok(!clearOfInlet({ x: 150, z: -40, halfX: 5, halfZ: 5 }))
+  for (const seed of [0, 1, 1225, 65535]) {
+    const houses = townLots(seed)
+    const buildings = [hall, chapel, ...houses, ...marketLots(houses), ...annexLots(houses, seed)]
+    assert.ok(houses.length >= 135, `${houses.length} houses`)
+    // A finer walk than the filter catches a lip curving between its samples.
+    for (const { x, z, halfX, halfZ } of buildings) {
+      for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) {
+        assert.ok(inletDistance(x + halfX * i / 4, z + halfZ * j / 4) < -1.5, `building over the lip at ${x}, ${z}`)
+      }
+    }
+    assert.ok(houses.some(h => h.z < -60 && h.x > 30 && h.x < 76))
+  }
 })
