@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { PerspectiveCamera, Vector3 } from 'three'
+import { Group, MeshBasicMaterial, PerspectiveCamera, Vector3 } from 'three'
+import { handoff } from '../cast/handoff.ts'
 import { heightAt } from '../environment/index.ts'
 import { trainPose } from '../railway/route.ts'
 import { plazaRadius, treeRadius } from '../town/layout.ts'
@@ -144,12 +145,41 @@ test('the push into the square keeps the whole tree in view through 36 seconds',
     frame(i / 60)
     visible(0, 83, 0)
     visible(0, 0, 0)
+    // The front of the skirt sits closer to the camera than the trunk.
+    const { x, z } = camera.position
+    const scale = treeRadius / Math.hypot(x, z)
+    assert.ok(uv(x * scale, 0, z * scale)[1] < 0.985, `branch crop at ${i / 60}s`)
     const top = new Vector3(0, 83, 0).project(camera)
     const foot = new Vector3(0, 0, 0).project(camera)
     const height = (top.y - foot.y) / 2
     assert.ok(height >= previous, `tree shrank at ${i / 60}s`)
     if (i === 33 * 60) assert.ok(height > 0.85)
     previous = height
+  }
+})
+
+test('the walking courier, parcel and Santa share the frame through the retreat', () => {
+  const court = new Group()
+  court.position.z = 28
+  const move = handoff(court, new MeshBasicMaterial())
+  const courier = court.getObjectByName('Courier')
+  const parcel = court.getObjectByName('Last parcel')
+  const point = new Vector3()
+  for (const aspect of [0.4, 390 / 844, 9 / 16, 1, 4 / 3, 16 / 9]) {
+    camera.aspect = aspect
+    camera.updateProjectionMatrix()
+    for (let i = 48 * 30; i <= 69 * 30; i++) {
+      const t = i / 30
+      frame(t)
+      move(t)
+      courier.getWorldPosition(point)
+      visible(point.x - 0.28, point.y + 0.86, point.z)
+      parcel.getWorldPosition(point)
+      visible(point.x, point.y, point.z)
+      visible(0.44, 1.65, 28)
+      visible(0, 2.2, 28)
+      visible(0, 0, 28)
+    }
   }
 })
 
@@ -235,7 +265,7 @@ test('the star and locomotive stay in shot from the return over the ridge to the
 })
 
 test('follow keeps cab and nose in frame without backing into scenery on narrow screens', () => {
-  for (const aspect of [9 / 16, 1, 1.65, 16 / 9]) {
+  for (const aspect of [390 / 844, 9 / 16, 1, 1.5, 1.65, 16 / 9]) {
     camera.aspect = aspect
     camera.updateProjectionMatrix()
     let opening
@@ -249,8 +279,23 @@ test('follow keeps cab and nose in frame without backing into scenery on narrow 
       const side = (z - p.z) * f.x - (x - p.x) * f.z
       assert.ok(side >= 13 && side <= 25 && Math.hypot(x - p.x, z - p.z) <= 27 && y >= 38)
       for (const offset of [-7, 8]) visible(p.x + f.x * offset, p.y + 3, p.z + f.z * offset)
+      for (const edge of [-1.715, 1.715]) visible(...trainPoint(t, 8, 0.14, edge))
+      visible(...trainPoint(t, 4.96, 6.36))
       if (t === 0) opening = readFrame()
       if (t === 360) assert.deepEqual(readFrame(), opening)
     }
+  }
+})
+
+test('the ride eases into and out of each bend without a camera velocity jump', () => {
+  const fps = 60
+  const previous = new Vector3(), velocity = new Vector3(), step = new Vector3()
+  for (let i = -1; i <= 360 * fps + 1; i++) {
+    const t = i / fps
+    followTrain(camera, trainPose(t), t)
+    step.subVectors(camera.position, previous).multiplyScalar(fps)
+    if (i > 0) assert.ok(step.distanceTo(velocity) * fps < 1, `acceleration at ${t}s`)
+    previous.copy(camera.position)
+    velocity.copy(step)
   }
 })

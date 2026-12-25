@@ -84,6 +84,43 @@ function roofPitch() {
   return geometry
 }
 
+// Wind bares slate near the ridge and on the weather side while drifts hold in
+// the lee. Everything varies per instance, in metres, at no geometry cost.
+export function winterRoof(hipped = false) {
+  const material = new T.MeshLambertMaterial({ vertexColors: true })
+  material.customProgramCacheKey = () => `town-roof-${hipped}`
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec4 tile;\nvarying vec3 weather;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec3 seat = instanceMatrix[3].xyz;
+        vec3 size = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+        float chance = fract(sin(dot(seat, vec3(12.99, 78.23, 37.72))) * 4375.5);
+        float lee = dot(normalize(mat3(instanceMatrix) * normal), normalize(vec3(0.6, 0.0, 0.5)));
+        ${hipped
+          ? 'tile = vec4(position.y * size.y * 1.5, position.x * size.x + position.z * size.z, position.y, step(-0.02, position.y));'
+          : 'tile = vec4(position.x * size.x, position.z * size.z, 0.5 - position.x, step(0.2, position.y));'}
+        weather = vec3(chance, lee, seat.x + seat.z * 1.7);`)
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec4 tile;\nvarying vec3 weather;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec2 q = tile.xy + weather.z;
+        float drift = sin(q.x * 0.72 + 1.6 * sin(q.y * 0.43)) * sin(q.y * 0.58 + 1.2 * sin(q.x * 0.51))
+          + 0.42 * sin(q.x * 1.9 + sin(q.y * 1.3) * 1.4) * sin(q.y * 1.63);
+        float bare = drift * 0.52 + (weather.x - 0.86) * 1.5 + (tile.z - 0.45) * 0.62 - weather.y * 0.34;
+        float exposed = smoothstep(-0.05, 0.24, bare) * smoothstep(0.55, 1.0, tile.w);
+        float row = tile.x * 2.3;
+        float fade = 1.0 - smoothstep(0.25, 0.8, fwidth(row));
+        float joint = smoothstep(0.7, 0.96, fract(row)) * fade;
+        float slab = fract(sin(dot(floor(vec2(row, tile.y * 1.7 + 0.5 * mod(floor(row), 2.0))), vec2(12.9, 78.2))) * 437.5);
+        vec3 stone = mix(vec3(0.035, 0.05, 0.082), vec3(0.085, 0.07, 0.076), fract(weather.x * 7.0));
+        stone *= 1.0 + (slab - 0.5) * 0.7 * fade;
+        stone = mix(stone, vec3(0.34, 0.4, 0.52), joint * 0.5 + 0.07);
+        diffuseColor.rgb = mix(diffuseColor.rgb * (0.88 + 0.12 * drift), stone, exposed * 0.86);`)
+  }
+  return material
+}
+
 // The warm core stays readable below a pixel on the ridge. Negative sizes are
 // diffuse spills over windows; the one large source is the star's diffraction.
 function lightMaterial(time: T.IUniform<number>) {
@@ -171,14 +208,24 @@ function lacquer() {
   })
 }
 
+// Walls meet the ground and trim sits against them, so skip the undersides.
+export function openBox() {
+  const geometry = new T.BoxGeometry()
+  const index = Array.from(geometry.index!.array)
+  index.splice(18, 6)
+  geometry.setIndex(index)
+  geometry.clearGroups()
+  return geometry
+}
+
 export class TownKit {
   readonly time = { value: 0 }
   private batches: Batch[] = []
   private sources: number[] = []
   private params: number[] = []
   private surface = new T.MeshLambertMaterial()
-  boxes = this.batch(new T.BoxGeometry())
-  roofs = this.batch(roofPitch(), new T.MeshLambertMaterial({ vertexColors: true }))
+  boxes = this.batch(openBox())
+  roofs = this.batch(roofPitch(), winterRoof())
   brass = this.batch(new T.SphereGeometry(0.5, 8, 4), lacquer())
   needles = this.batch(new T.ConeGeometry(0.5, 1, 8))
   glow = this.batch(new T.OctahedronGeometry(0.5), new T.MeshBasicMaterial())

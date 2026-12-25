@@ -128,10 +128,15 @@ export function makeCourier(parent: T.Group, material: T.Material) {
   uniform(body);
   face(head, eyes);
   mittens(sleeves);
-  const courier = body.mesh('Courier', material, parent);
-  const messenger = head.mesh('Courier head', material, courier, [0, .785, 0]);
+  const courier = new T.Group();
+  courier.name = 'Courier';
+  parent.add(courier);
+  // Pivot at the shoulder line. The grip stays level as the hips shift under it.
+  const torso = body.mesh('Courier coat', material, courier, [0, .683, 0]);
+  torso.geometry.translate(0, -.683, 0);
+  const messenger = head.mesh('Courier head', material, torso);
   messenger.geometry.translate(0, -.785, 0);
   const arms = sleeves.mesh('Courier sleeves', material, courier, [0, .683, 0]);
   const glance = eyes.mesh('Courier gaze', material, messenger, [0, .146, 0]);
-  return { courier, messenger, arms, glance };
+  return { courier, torso, messenger, arms, glance };
 }

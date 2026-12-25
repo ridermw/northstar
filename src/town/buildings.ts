@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { Batch, Frame, TownKit, texture } from './batches.ts'
+import { Batch, Frame, TownKit, openBox, texture, winterRoof } from './batches.ts'
 import { annexLots, marketLots, randomStream, townLots } from './layout.ts'
 import { Winter } from './winter.ts'
 
@@ -7,7 +7,7 @@ const snow = 0xf1f6ff, oak = 0x4e3028, slate = 0x29364b, brass = 0xeeb65b
 const stucco = [0xd6ad85, 0xbd805d, 0x9d5141, 0xa7a199, 0xa98664, 0xceba9e, 0x526969, 0x714638, 0x854537]
 const shutters = [0x7a2427, 0x255345, 0x52413b, 0x274257]
 const glass = [0xffb460, 0xffcf81, 0xffe3ad, 0xf68742, 0xec9d5b, 0xb96536, 0x8f5437, 0xe18a47]
-const roofTints = [0xadbdd8, 0xcbd8ea, 0xdce7f6, 0xe9efff, 0x97a9bf, 0x5d6c82]
+const roofTints = [0xadbdd8, 0xcbd8ea, 0xdce7f6, 0xe9efff, 0x97a9bf, 0x8c9bb2]
 
 // The sash bars, drapery and warm interior share a single textured quad.
 function sash() {
@@ -21,6 +21,31 @@ function sash() {
     pixels.set([shade, shade * (0.85 + v * 0.15), shade * (0.65 + v * 0.35), 255], (64 * y + x) * 4)
   }
   return texture(pixels, 64, 96)
+}
+
+// Rooms differ in blinds, lamp height and warmth. Once a sash is only a few
+// pixels wide its bars average away, so the lamp carries the distant view.
+function litRooms() {
+  const material = new T.MeshBasicMaterial({ map: sash() })
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 room;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec3 seat = instanceMatrix[3].xyz;
+        room = fract(sin(vec2(dot(seat, vec3(12.99, 78.23, 37.72)), dot(seat, vec3(39.35, 11.14, 83.16)))) * 4375.5);`)
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 room;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        vec2 texels = fwidth(vMapUv) * vec2(64.0, 96.0);
+        float far = smoothstep(3.0, 16.0, max(texels.x, texels.y));
+        float lit = step(vColor.b * 1.35, vColor.r);
+        float lamp = 1.0 - smoothstep(0.0, 0.62, length((vMapUv - vec2(0.28 + 0.44 * room.y, 0.36)) * vec2(0.8, 1.0)));
+        float blind = step(0.62, room.y) * smoothstep(-0.01, 0.01, vMapUv.y - 0.35 - 0.5 * room.x);
+        float close = (0.62 + 0.85 * lamp) * (1.0 - 0.52 * blind);
+        float distant = 0.7 + 3.1 * room.x * room.x;
+        diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(close), distant * vec3(1.0, 0.88, 0.66), far), lit);`)
+  }
+  return material
 }
 
 function masonry(seed: number) {
@@ -37,11 +62,12 @@ function masonry(seed: number) {
   return texture(pixels, 256, 256)
 }
 
+// Half a gable at each end. The two sides scale separately around the ridge.
 function gableEnds() {
   const g = new T.BufferGeometry()
   g.setAttribute('position', new T.Float32BufferAttribute([
-    -0.5, 0, 0.5, 0.5, 0, 0.5, 0, 1, 0.5,
-    0.5, 0, -0.5, -0.5, 0, -0.5, 0, 1, -0.5,
+    0, 0, 0.5, 1, 0, 0.5, 0, 1, 0.5,
+    1, 0, -0.5, 0, 0, -0.5, 0, 1, -0.5,
   ], 3))
   g.computeVertexNormals()
   return g
@@ -69,19 +95,44 @@ function hipRoof(kit: TownKit) {
   geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
   geometry.setAttribute('color', new T.Float32BufferAttribute(shades.flatMap(k => [k, k, k]), 3))
   geometry.computeVertexNormals()
-  return kit.batch(geometry, new T.MeshLambertMaterial({ vertexColors: true }))
+  return kit.batch(geometry, winterRoof(true))
 }
 
 function roof(f: Frame, gables: Batch, width: number, depth: number, eave: number,
-              rise: number, color: number, overhang = 0.56, tint = snow) {
-  const angle = Math.atan2(rise, width / 2), half = width / 2 + overhang
-  const length = half / Math.cos(angle) + 0.23
-  f.put(gables, color, 0, eave, 0, width, rise, depth)
-  const y = eave + rise - half * Math.tan(angle) / 2
-  for (const slope of [f, f.at(0, 0, 0, Math.PI)]) {
-    slope.put(f.kit.roofs, tint, half / 2, y + 0.16, 0,
-      length + 0.12, 0.66, depth + overhang * 2 + 0.09, -angle)
+              rise: number, color: number, overhang = 0.56, tint = snow, ridge = 0) {
+  for (const side of [1, -1]) {
+    const slope = f.at(ridge, 0, 0, side === 1 ? 0 : Math.PI)
+    const run = width / 2 - side * ridge, half = run + overhang
+    const angle = Math.atan2(rise, run)
+    slope.put(gables, color, 0, eave, 0, run, rise, depth)
+    slope.put(f.kit.roofs, tint, half / 2, eave + rise - half * rise / run / 2 + 0.16, 0,
+      half / Math.cos(angle) + 0.35, 0.66, depth + overhang * 2 + 0.09, -angle)
   }
+}
+
+// A tall cross-gable breaks the eaves of selected houses: jettied timber,
+// carved barge boards, paired sashes and one small attic light.
+function crossGable(flank: Frame, gables: Batch, panes: Batch, winter: Winter, x: number, w: number,
+                    eave: number, rise: number, reach: number, wall: number, wood: number, tint: number,
+                    random: () => number) {
+  const f = flank.at(x, 0, 0)
+  const body = 1.5 + random() * 0.7
+  f.box(wall, 0, eave + body / 2 - 0.9, -reach / 2 + 0.38, w, body + 1.8, reach)
+  roof(f.at(0, 0, -reach / 2 + 0.38), gables, w, reach, eave + body, rise, wall, 0.34, tint)
+  const face = f.at(0, 0, 0.38)
+  const pitch = Math.atan2(rise, w / 2), length = Math.hypot(w / 2, rise)
+  for (const side of [-1, 1]) {
+    face.box(wood, side * w / 4, eave + body + rise / 2 - 0.12, 0.36, length + 0.2, 0.25, 0.16, -side * pitch)
+    face.box(wood, side * (w / 2 - 0.1), eave + body / 2 - 0.9, 0.05, 0.2, body + 1.8, 0.16)
+    face.box(wood, side * w * 0.34, eave - 2, -0.12, 0.17, 0.95, 0.24, side * 0.5)
+    windowPane(face, panes, side * w * 0.21, eave + body * 0.36 - 0.2, w * 0.31, body + 0.35, random, true)
+  }
+  face.box(wood, 0, eave + body + 0.05, 0.08, w, 0.22, 0.2)
+  face.box(wood, 0, eave - 1.72, 0.03, w + 0.16, 0.24, 0.24)
+  face.box(wood, 0, eave + body + rise * 0.66, 0.06, 0.16, rise * 0.62, 0.14)
+  if (rise > 2) windowPane(face, panes, 0, eave + body + rise * 0.24, 0.72, rise * 0.34, random, false, 0)
+  face.box(wood, 0, eave + body + rise + 0.1, 0.4, 0.15, 1.5, 0.16)
+  winter.wash(face, 0, eave - 2.4, w + 2, 3.4)
 }
 
 function windowPane(f: Frame, panes: Batch, x: number, y: number, w: number, h: number,
@@ -110,7 +161,7 @@ function doorway(f: Frame, panes: Batch, paint: number) {
 }
 
 function street(f: Frame, gables: Batch, hips: Batch, panes: Batch, bricks: Batch, winter: Winter,
-                lot: ReturnType<typeof townLots>[number], random: () => number, trim: () => number) {
+                lot: ReturnType<typeof townLots>[number], random: () => number, trim: () => number, craft: () => number) {
   const { w, d, factory, x, z } = lot
   const nearWater = z > 69
   const cottage = nearWater && random() < (z > 88 ? 0.37 : 0.14)
@@ -130,7 +181,7 @@ function street(f: Frame, gables: Batch, hips: Batch, panes: Batch, bricks: Batc
   const wall = stone ? (random() < 0.6 ? 0xb7553c : 0x95503c) : stucco[Math.floor(random() * stucco.length)]
   const wood = stone ? 0x73392f : oak
   const shop = !factory && !cottage && trim() < 0.41
-  const dark = 0.1 + random() ** 1.45 * 0.67
+  const dark = 0.06 + random() ** 1.7 * 0.5
   const glassHeight = level * (stone ? 0.66 : 0.42 + trim() * 0.18)
   winter.foundation(f, w, d)
   winter.moonShadow(f, w, d, h + rise * 0.6)
@@ -141,13 +192,22 @@ function street(f: Frame, gables: Batch, hips: Batch, panes: Batch, bricks: Batc
     f.box(wood, 0, n * level + 0.22, 0, w + 0.25, 0.24, d + 0.25)
   }
   const stepped = factory && trim() < 0.55
+  // Builders added rooms on one side, leaving the ridge well off centre.
+  const ridge = stepped || hipped || craft() < 0.34 ? 0 : (craft() < 0.5 ? -1 : 1) * w * (0.07 + craft() * 0.13)
   if (hipped) {
-    const ridge = w > d ? f.at(0, 0, 0, Math.PI / 2) : f
-    ridge.put(hips, tint, 0, h + 0.16, 0, span + 1.34, rise, Math.max(w, d) + 1.34)
+    const axis = w > d ? f.at(0, 0, 0, Math.PI / 2) : f
+    axis.put(hips, tint, 0, h + 0.16, 0, span + 1.34, rise, Math.max(w, d) + 1.34)
     f.box(slate, 0, h - 0.21, 0, w + 0.96, 0.42, d + 0.96)
   } else {
-    roof(f, gables, w, d, h, rise, wall, 0.56, tint)
-    if (!stepped) f.box(tint, 0, h + rise + 0.51, 0, 0.46, 0.36, d + 1.26)
+    roof(f, gables, w, d, h, rise, wall, 0.56, tint, ridge)
+    if (!stepped) f.box(tint, ridge, h + rise + 0.51, 0, 0.46, 0.36, d + 1.26)
+  }
+  const cross = !hipped && !factory && !cottage && !steepleBackdrop && w > 6.4 && craft() < (nearWater ? 0.42 : 0.24)
+    ? (nearWater && Math.abs(Math.sin(f.yaw)) > 0.5 ? -Math.sign(Math.sin(f.yaw)) || 1 : craft() < 0.5 ? -1 : 1) : 0
+  if (cross) {
+    const width = Math.min(4.7, d * (0.34 + craft() * 0.1))
+    crossGable(f.at(cross * w / 2, 0, 0, cross * Math.PI / 2), gables, panes, winter, (craft() - 0.5) * (d - width) * 0.7,
+      width, h, width * (0.62 + craft() * 0.42), w / 2, craft() < 0.5 ? wall : 0xc9b08e, wood, tint, craft)
   }
   for (const side of [-1, 1]) {
     const front = f.at(0, 0, side * d / 2, side === 1 ? 0 : Math.PI)
@@ -166,17 +226,26 @@ function street(f: Frame, gables: Batch, hips: Batch, panes: Batch, bricks: Batc
         front.box(snow, i * width, top + 0.1, 0.33, width + 0.13, 0.23, 0.98)
       }
     } else if (!hipped) {
-      const pitch = Math.atan2(rise, w / 2)
-      const length = Math.hypot(w / 2, rise)
+      const peak = side * ridge
       for (const sign of [-1, 1]) {
-        front.box(wood, sign * w / 4, h + rise / 2 - 0.17, 0.54, length + 0.28, 0.28, 0.22, -sign * pitch)
+        const run = w / 2 - sign * peak
+        const pitch = Math.atan2(rise, run), length = Math.hypot(run, rise)
+        front.box(wood, peak + sign * run / 2, h + rise / 2 - 0.17, 0.54, length + 0.28, 0.28, 0.22, -sign * pitch)
       }
       if (trim() < 0.45) {
-        front.box(wood, 0, h + rise + 0.09, 0.61, 0.19, 2.55, 0.24)
-        front.put(f.kit.needles, brass, 0, h + rise + 1.63, 0.61, 0.52, 0.7, 0.52)
+        front.box(wood, peak, h + rise + 0.09, 0.61, 0.19, 2.55, 0.24)
+        front.put(f.kit.needles, brass, peak, h + rise + 1.63, 0.61, 0.52, 0.7, 0.52)
       }
     }
     flank.box(wood, 0, h - 0.29, 0.25, d + 0.93, 0.46, 0.58)
+    // Uneven pockets of light reach the lanes between the walls.
+    const glow = craft()
+    if (glow < 0.56) {
+      const along = (craft() - 0.5) * d * 0.6
+      winter.spill(flank, along, 0.9, 5 + craft() * 5, 5.5, glow < 0.2 ? 0xd9782f : 0x85471f)
+      winter.wash(flank, along, 1.7, 5.2, 5.4, glow < 0.2 ? 0x9a5526 : 0x55301a)
+    }
+    if (craft() < 0.5) winter.wash(front, (craft() - 0.5) * w * 0.5, h - 1.3, w * 0.8, 3.2, 0x5e3419)
     if (!hipped && trim() < 0.37) {
       flank.box(tint, 0, h - 0.53, 0.49, d + 1.03, 0.17, 0.34)
       for (let j = -1; j <= 1; j++) {
@@ -239,7 +308,9 @@ function street(f: Frame, gables: Batch, hips: Batch, panes: Batch, bricks: Batc
       const count = d > 11.5 && trim() < 0.49 ? 2 : 1
       for (let j = 0; j < count; j++) {
         const at = count === 1 ? (trim() - 0.5) * 0.32 : (j - 0.5) * 0.41
-        const dormer = f.at(0, h + rise * 0.22, side * d * at, Math.PI / 2 * side).at(0, 0, w * 0.3)
+        if (cross === side) continue
+        const run = w / 2 - side * ridge
+        const dormer = f.at(ridge, h + rise * 0.22, side * d * at, Math.PI / 2 * side).at(0, 0, run * 0.6)
         dormer.box(wood, 0, 0.98, 0, 2.16, 1.96, 2.5)
         roof(dormer, gables, 2.16, 2.5, 1.96, 1.36, wall, 0.26, tint)
         windowPane(dormer.at(0, 0, 1.25), panes, 0, 1.25, 1.14, 1.28, random, false, dark)
@@ -275,7 +346,7 @@ function annex(kit: TownKit, lot: ReturnType<typeof annexLots>[number], gables: 
   f.put(tall ? bricks : kit.boxes, wall, 0, h / 2, 0, w, h, d)
   f.box(oak, 0, 0.28, 0, w + 0.15, 0.56, d + 0.14)
   const ridge = peak ? f : f.at(0, 0, 0, Math.PI / 2)
-  roof(ridge, gables, peak ? w : d, peak ? d : w, h, rise, wall, 0.22, tint)
+  roof(ridge, gables, peak ? w : d, peak ? d : w, h, rise, wall, 0.22, tint, (random() - 0.5) * 0.36 * (peak ? w : d))
   const front = f.at(0, 0, d / 2)
   const back = f.at(0, 0, -d / 2, Math.PI)
   const bays = Math.max(2, Math.round(w / (workshop ? 2.5 : 2.1)))
@@ -545,16 +616,17 @@ function marketHut(f: Frame, gables: Batch, panes: Batch, awning: Batch, winter:
 export function oldTown(kit: TownKit, seed: number) {
   const random = randomStream(seed + 47)
   const trim = randomStream(seed + 112)
+  const craft = randomStream(seed + 905)
   const winter = new Winter(kit, seed)
   const gables = kit.batch(gableEnds())
   const hips = hipRoof(kit)
-  const panes = kit.batch(new T.PlaneGeometry(), new T.MeshBasicMaterial({ map: sash() }))
-  const bricks = kit.batch(new T.BoxGeometry(), new T.MeshLambertMaterial({ map: masonry(seed) }))
+  const panes = kit.batch(new T.PlaneGeometry(), litRooms())
+  const bricks = kit.batch(openBox(), new T.MeshLambertMaterial({ map: masonry(seed) }))
   clockHall(kit, gables, panes, bricks, winter, random)
   chapelSpire(kit, gables, panes, bricks, winter, random)
   const houses = townLots(seed)
   for (const lot of houses) {
-    street(new Frame(kit, lot.x, 0, lot.z, lot.yaw), gables, hips, panes, bricks, winter, lot, random, trim)
+    street(new Frame(kit, lot.x, 0, lot.z, lot.yaw), gables, hips, panes, bricks, winter, lot, random, trim, craft)
   }
   const details = randomStream(seed + 316)
   for (const lot of annexLots(houses, seed)) annex(kit, lot, gables, panes, bricks, winter, details)

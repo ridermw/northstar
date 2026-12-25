@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 
 // Original procedural spruce for the few trees that frame the ridge camera.
-// Heavy snow is modelled as one draped mantle per bough; needles are alpha-cut sprays.
+// Heavy snow is modelled as cracked, draped pads on each bough; needles are alpha-cut sprays.
 type Random = () => number
 type Vec = [number, number, number]
 
@@ -47,7 +47,7 @@ export function boughAtlas(rnd: Random) {
   }
   for (let y=0; y<side; y++) for (let x=spray; x<side; x++) {
     const k = 4*(y*side+x)
-    const v = 213+18*Math.sin(x*.21+3*Math.sin(y*.05))*Math.sin(y*.17)+24*(rnd()-.5)
+    const v = 196+26*Math.sin(x*.21+3*Math.sin(y*.05))*Math.sin(y*.17)+15*Math.sin(x*.53+y*.11)*Math.sin(y*.47-x*.2)+34*(rnd()-.5)
     data[k] = data[k+1] = data[k+2] = v
     data[k+3] = 255
   }
@@ -73,11 +73,11 @@ export function snowySpruce(rnd: Random) {
     return xyz.length/3-1
   }
 
-  // One continuous load per bough: domed over the rib, scalloped at the rim and
+  // One pad of a bough's load: domed over the rib, scalloped at the rim and
   // curled underneath. Unequal swells keep it from reading as separate stones.
   function mantle(at: (u: number) => Vec, angle: number, from: number, to: number, wide: number, high: number, light: number) {
     const c = Math.cos(angle), s = Math.sin(angle)
-    const long = 11, across = 8, start = xyz.length/3
+    const long = 12, across = 8, start = xyz.length/3
     const p1 = tau*rnd(), p2 = tau*rnd(), p3 = tau*rnd(), u0 = .8+.08*rnd(), v0 = .55*rnd()
     for (let j=0; j<=long; j++) {
       const t = j/long, spine = at(from+(to-from)*t)
@@ -85,10 +85,10 @@ export function snowySpruce(rnd: Random) {
       const swell = 1+.2*Math.sin(t*9+p1)+.12*Math.sin(t*17+p2)
       for (let k=0; k<=across; k++) {
         const q = k/across*2-1, rim = Math.abs(q)
-        const scallop = 1+(.2*Math.sin(t*13+(q<0 ? p2 : p3))+.17*(rnd()-.5))*rim
+        const scallop = 1+(.26*Math.sin(t*13+(q<0 ? p2 : p3))+.42*(rnd()-.5))*rim
         const w = q*wide*taper*scallop
         const dome = Math.sqrt(Math.max(0,1-q*q))
-        const lump = .82+.2*Math.sin(t*11+q*3+p3)+.1*(rnd()-.5)
+        const lump = .82+.2*Math.sin(t*11+q*3+p3)+.24*(rnd()-.5)
         const y = spine[1]+high*taper*swell*dome*lump-wide*taper*(.62*rim**1.7)*(1+.3*Math.sin(t*8+p2+q))
         color.copy(shade).lerp(snow,Math.min(1,.12+.88*dome*(.8+.2*swell)))
         vertex([spine[0]-s*w,y,spine[2]+c*w],color,light,u0+.035*q,v0+.38*t)
@@ -120,14 +120,14 @@ export function snowySpruce(rnd: Random) {
     if (i<7) indices.push(base,base+1,base+2,base+2,base+1,base+3)
   }
 
-  const boughs = 58
+  const boughs = 74
   for (let i=0; i<boughs; i++) {
     // Crowd the crown, but leave dark windows between the lower whorls.
     const t = (i+.7*rnd())/boughs
     const height = .09+.88*t**.86
     const angle = i*2.399+.7*(rnd()-.5)
     const c = Math.cos(angle), s = Math.sin(angle)
-    const length = (.014+.2*(1-t)**.8)*(.62+.55*rnd())
+    const length = (.014+.2*(1-t)**.8)*(.55+.62*rnd())
     const sag = length*(.42+.42*rnd())*(1.1-.5*t)
     const light = .6+.4*rnd()
     const at = (u: number): Vec => [c*length*u,height-sag*(.3*u+.7*u*u),s*length*u]
@@ -142,13 +142,26 @@ export function snowySpruce(rnd: Random) {
       frond(root,angle+sign*(.6+.6*rnd()),reach,reach*.34,reach*(.6+.6*rnd()),light*(.6+.35*rnd()))
     }
     if (rnd()<.1) continue
-    const wide = length*(.19+.12*rnd()), high = length*(.12+.08*rnd())
-    if (rnd()<.4 && t<.8) {
-      // Some limbs have shed the middle of their load.
-      const gap = .42+.2*rnd()
-      mantle(at,angle,.12,gap,wide*.72,high*.8,light)
-      mantle(at,angle+.1*(rnd()-.5),gap+.06,.99,wide,high,light)
-    } else mantle(at,angle,.14,.93+.08*rnd(),wide,high,light)
+    // The load cracks across the limb into two or three pads. Dark needles show
+    // in each break, and the outermost twigs stay bare.
+    const pads = t>.8 ? 1 : 2+Math.floor(rnd()*1.7)
+    let from = .1+.1*rnd()
+    const last = .84+.1*rnd()
+    for (let j=0; j<pads; j++) {
+      const to = j===pads-1 ? last : from+(last-from)/(pads-j)*(.8+.35*rnd())
+      const taper = .72+.38*Math.sin(Math.PI*(from+to)/2)
+      const wide = length*(.13+.1*rnd())*taper, high = length*(.075+.065*rnd())*taper
+      mantle(at,angle+.16*(rnd()-.5),from,to,wide,high,light)
+      from = to+.015+.05*rnd()
+    }
+    // Smaller loads ride the side sprays and give the bough a ragged outline.
+    if (t<.8) for (const sign of [-1,1]) {
+      if (rnd()<.25) continue
+      const root = at(.3+.3*rnd()), turn = angle+sign*(.65+.4*rnd())
+      const reach = length*(.36+.16*rnd()), drop = reach*(.55+.4*rnd())
+      const side = (u: number): Vec => [root[0]+Math.cos(turn)*reach*u,root[1]-drop*(.35*u+.65*u*u),root[2]+Math.sin(turn)*reach*u]
+      mantle(side,turn,.25,.95,reach*(.17+.08*rnd()),reach*(.13+.08*rnd()),light*.93)
+    }
   }
   const g = new THREE.BufferGeometry()
   g.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3))

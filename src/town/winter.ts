@@ -109,8 +109,13 @@ export class Winter {
       w * 1.55 + height, 1, d * 1.7 + height * 0.6, -0.28)
   }
 
-  spill(f: Frame, x: number, z: number, w: number, d: number) {
-    f.put(this.pool, 0xffa04d, x, 0.051, z, w, 1, d)
+  spill(f: Frame, x: number, z: number, w: number, d: number, color = 0xffa04d) {
+    f.put(this.pool, color, x, 0.051, z, w, 1, d)
+  }
+
+  // Reflected window light caught on a wall below the eaves.
+  wash(face: Frame, x: number, y: number, w: number, h: number, color = 0x8a4a20) {
+    face.put(this.pool, color, x, y, 0.05, w, 1, h, 0, Math.PI / 2)
   }
 
   // Stand the same lamp falloff against the masonry. Two overlapping lobes

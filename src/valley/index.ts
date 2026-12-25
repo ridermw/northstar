@@ -6,13 +6,14 @@ import { heightAt } from '../environment/index.ts'
 import { bridgeDistance, channel, riverbank, shoreMesh, westHill } from './land.ts'
 import { makePines, type Pine } from './pines.ts'
 import { elevation, harbor, waterside } from './harbor.ts'
+import { inletDistance } from '../coast.ts'
 
 const snow = 0xe0ebfa, slate=0x253044, timber=0x482324
 export const huts = [
-  [-55,223,1.1,.25],[-34,232,.83,-.12],[29,242,.89,.23],[14,252,.69,-.16],
-  [131,255,.92,-.42],[115,205,1.12,-.15],[116,220,.77,.35],
-  [86,325,.82,-.46],[-27,301,.71,.22],[3,302,.87,.5],
-  [120,241,.89,-.45],[138,235,.81,-.6],[66,270,.77,-.19],[46,254,.69,-.35],
+  [-55,223,1.1,.25],[-34,232,.83,-.12],[2,243,.84,.23],[14,252,.69,-.16],
+  [153,255,.92,-.42],[123,205,.92,-.15],[134,219,.77,.35],
+  [90,321,.82,-.46],[-27,301,.71,.22],[3,302,.87,.5],
+  [147,236,.89,-.45],[34,265,.7,-.19],
   [-49,239,.7,.64],[-16,226,.91,-.2],[-61,282,.73,-.5],[-39,288,.82,.16],
 ]
 
@@ -73,7 +74,10 @@ export function grove(seed:number) {
     if(huts.some(([hx,hz,size])=>Math.hypot(x-hx,z-hz)<7*size)) continue
     const density=Math.sin(.125*x+.44*Math.cos(z/5))+Math.cos(z/14+x/10)
     if(density<-.48&&rng()<.78) continue
-    const h=Math.min(4+Math.pow(rng(),1.35)*17, (bridge<25?21:29)-y)
+    const headland=T.MathUtils.smoothstep(x,2,46)*(1-T.MathUtils.smoothstep(x,101,154))
+      * (1-T.MathUtils.smoothstep(z,259,310))
+    const h=Math.min(4+Math.pow(rng(),1.35)*17, (bridge<25?21:29)-y,
+      28-headland*(21-2*Math.cos(.32*x+.17*z))-y)
     if (h>4) trees.push({x,y,z,h})
   }
   return trees
@@ -86,6 +90,7 @@ export function townPines(seed:number) {
   for(let i=0;i<1700;i++) {
     const x=(rng()-.5)*376,z=rng()*230-122,h=5+10*rng()
     const width=h*.13
+    if(inletDistance(x,z)>-width-1.4) continue
     if (Math.abs(x)<5+width||Math.abs(z)<5+width || Math.hypot(x,z)<56+width) continue
     if(occupied.some(lot=>Math.abs(x-lot.x)<lot.halfX+width && Math.abs(z-lot.z)<lot.halfZ+width)) continue
     if(trees.some(tree=>Math.hypot(tree.x-x,tree.z-z)<3.2)) continue
@@ -117,7 +122,7 @@ export function createValley({scene,seed}: Context, low:boolean, bankTrees:Pine[
   }
   for (const [x,z,scale,angle] of huts) litCabin(houses,x,riverbank(x,z)+.54,z,scale,angle)
   for (const [x,z,scale,angle] of waterside) litCabin(houses,x,elevation(x,z)+.37,z,scale,angle)
-  chapelOnPoint(houses)
+  chapelOnPoint(houses,windows)
   winterWalk(houses)
   group.add(westHill(seed,trees,houses,litCabin), snowRocks(seed), lanterns(windows,seed))
   const pines=makePines(low?trees.filter((_,idx)=>idx%2===0):trees,seed)
@@ -207,51 +212,71 @@ function snowRocks(seed:number) {
 
 // The small steep-roofed chapel on the eastern point gives the harbour its
 // right-hand silhouette as the shot sweeps from the carriages to the cab.
-function chapelOnPoint(b: Batch) {
-  const wall=0xc3aa85, brass=0xc99a58, window=0xffcc7c
+function chapelOnPoint(b: Batch, windows:number[]) {
+  const wall=0xb59675, brass=0xce9953, window=0xffcd83
   const x=114,z=185,base=riverbank(x,z)
   const y=base+.7
   b.box(0x67636c,x,y-4,z,22,8,15)
   b.box(snow,x,y,z,22,.35,15)
-  b.box(wall,x+2,y+5.2,z,15,10.4,10)
+  b.box(wall,x+2,y+4.1,z,15,8.2,10)
+  b.box(0x6c5c56,x+2,y+.62,z,15.3,1.04,10.3)
   for(const s of [-1,1]) {
-    b.box(slate,x+2,y+12.9,z+s*2.85,8.1,.59,16.4,Math.PI/2,s*.76)
-    b.box(snow,x+2,y+13.23,z+s*2.85,8.18,.36,16.45,Math.PI/2,s*.76)
+    b.box(slate,x+2,y+10.25,z+s*2.85,8.1,.59,16.4,Math.PI/2,s*.76)
+    b.box(snow,x+2,y+10.64,z+s*2.85,8.28,.37,16.45,Math.PI/2,s*.76)
+    b.box(timber,x+2,y+7.49,z+s*5.67,16.39,.25,.23)
     for(let i=-1;i<=2;i++) {
       const px=x+2+3.4*i
-      b.box(timber,px,y+6,z+s*5,1.84,4,.33)
-      b.box(window,px,y+6,z+s*5.23,1.45,3.6,.11,0,0,true)
-      b.box(brass,px,y+6,z+s*5.32,.12,3.6,.08)
-      b.box(timber,px,y+6.25,z+s*5.32,1.53,.12,.08)
+      b.box(timber,px,y+4.18,z+s*5,1.77,3.76,.33)
+      b.box(i===1 ? 0xe59247 : window,px,y+4.18,z+s*5.2,1.34,3.39,.11,0,0,true)
+      b.box(brass,px,y+4.18,z+s*5.29,.1,3.42,.08)
+      for(const h of [3.59,4.82]) b.box(timber,px,y+h,z+s*5.29,1.34,.087,.08)
+      b.box(snow,px,y+2.35,z+s*5.22,1.94,.18,.61)
+      b.box(0xbca481,px-1.71,y+3.68,z+s*5.17,.47,7.32,.68)
+      b.box(snow,px-1.71,y+7.37,z+s*5.17,.56,.19,.74)
+      windows.push(px,y+4.2,z+s*5.38)
     }
   }
-  b.box(wall,x+2,y+10.25,z,7.07,7.07,14.97,Math.PI/2,Math.PI/4)
-  b.box(snow,x+2,y+16.02,z,16.4,.4,.64)
+  b.box(wall,x+2,y+8.09,z,7.07,7.07,14.97,Math.PI/2,Math.PI/4)
+  b.box(snow,x+2,y+13.46,z,16.4,.4,.64)
   const tx=x-7
-  b.box(wall,tx,y+9.6,z,6.4,19.2,6.35)
+  b.box(wall,tx,y+7.5,z,6.4,15,6.35)
   for(const side of [-1,1]) {
     for(const o of [-1,1]) {
-      b.box(0xe2ceb2,tx+side*3.13,y+9.6,z+o*3.13,.56,19.2,.58)
-      b.box(timber,tx+o*1.12,y+16.7,z+side*3.16,1.62,3.73,.46)
-      b.box(window,tx+o*1.12,y+16.7,z+side*3.41,.89,3.19,.12,0,0,true)
+      b.box(0xe2ceb2,tx+side*3.13,y+7.5,z+o*3.13,.53,15,.53)
+      b.box(timber,tx+o*1.12,y+12.86,z+side*3.16,1.48,3.13,.46)
+      b.box(window,tx+o*1.12,y+12.86,z+side*3.41,.94,2.66,.12,0,0,true)
+      for(const h of [12.26,12.79,13.32]) b.box(timber,tx+o*1.12,y+h,z+side*3.49,1,.14,.11)
     }
-    b.box(timber,tx+side*3.2,y+16.7,z,.14,3.67,2.84)
-    b.box(window,tx+side*3.33,y+16.7,z,.19,3.21,1.59,0,0,true)
+    b.box(timber,tx+side*3.2,y+12.86,z,.14,3.13,2.42)
+    b.box(window,tx+side*3.33,y+12.86,z,.19,2.66,1.41,0,0,true)
+    windows.push(tx,y+12.86,z+side*3.55,tx+side*3.47,y+12.86,z)
   }
-  b.box(snow,tx,y+19.27,z,7.71,.27,7.72)
-  b.box(slate,tx,y+19.71,z,7.5,.6,7.5)
-  for(let i=0;i<6;i++) {
-    const a=i*Math.PI/6
-    for(const sign of [-1,1]) b.box(slate,tx+sign*Math.cos(a)*1.65,y+26.7,z-sign*Math.sin(a)*1.65,.56,14.5,1.89,a,sign*.24)
+  for(const h of [1.04,10.69,14.94]) {
+    b.box(0x765337,tx,y+h,z,6.96,.37,6.96)
+    b.box(snow,tx,y+h+.26,z,7.1,.15,7.1)
   }
-  b.cyl(brass,tx,y+34.54,z,.135,4)
-  b.oval(window,tx,y+34.04,z,.4,.42,.4)
-  b.box(brass,tx,y+35.52,z,1.76,.17,.18)
-  b.box(timber,tx,y+2.9,z+3.3,3.52,5.8,.44)
-  b.box(0x995638,tx,y+2.5,z+3.54,2.88,5,.19)
+  b.box(slate,tx,y+15.41,z,7.5,.48,7.5)
+  b.box(snow,tx,y+15.7,z,7.67,.22,7.67)
+  // Narrow standing seams catch snow on the north-west side of the cupola.
+  for(let i=0;i<12;i++) {
+    const a=i*Math.PI/6, dx=Math.cos(a),dz=-Math.sin(a)
+    b.box(i%3?0x243143:0x304453,tx+dx*1.66,y+20.82,z+dz*1.66,.42,11.23,1.94,a,.298)
+    b.box(i>1&&i<8?0xbccbdd:0x6c6d6b,tx+dx*1.9,y+20.81,z+dz*1.9,.11,11.17,.12,a,.298)
+    const frost=.22+.41*(1+Math.cos(2.1*i))
+    b.box(snow,tx+dx*(3.4-.12*frost),y+15.98+frost*.45,z+dz*(3.4-.12*frost),.27,.6+frost,1.62,a,.298)
+  }
+  b.cyl(brass,tx,y+27.08,z,.117,3.01)
+  b.oval(brass,tx,y+26.51,z,.37,.4,.37)
+  b.box(brass,tx,y+27.79,z,1.44,.14,.16)
+  b.box(timber,tx,y+1.88,z+3.3,2.76,3.71,.44)
+  b.box(0x86442a,tx,y+1.67,z+3.54,2.17,3.07,.19)
+  b.box(timber,tx,y+1.65,z+3.67,.08,3.01,.08)
   for(const sign of [-1,1]) {
-    b.box(window,tx+sign*2.31,y+4.8,z+3.6,.34,.74,.26,0,0,true)
-    b.box(snow,tx+sign*1.03,y+6.44,z+3.86,2.7,.35,1.73,0,-sign*.64)
+    b.box(window,tx+sign*1.84,y+2.48,z+3.6,.25,.51,.23,0,0,true)
+    b.box(timber,tx+sign*.84,y+4.04,z+3.97,2.19,.24,1.76,0,-sign*.64)
+    b.box(snow,tx+sign*.84,y+4.26,z+3.97,2.24,.23,1.85,0,-sign*.64)
+    b.box(brass,tx+sign*.3,y+1.59,z+3.68,.12,.42,.11)
+    windows.push(tx+sign*1.84,y+2.48,z+3.77)
   }
 }
 

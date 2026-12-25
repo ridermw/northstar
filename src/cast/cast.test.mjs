@@ -43,8 +43,9 @@ test('irregular gatherings leave pockets of open snow inside the audience', () =
   assert.ok(sparse >= 15 && crowded >= 40, `sparse ${sparse}, crowded ${crowded}`);
 });
 
-function setup() {
+function setup(lantern) {
   const scene = new T.Scene();
+  if (lantern) scene.add(lantern);
   const camera = new T.PerspectiveCamera(40, 16 / 9, .12, 3200);
   const cast = createCast({ scene, camera, seed, clock: { time: 0 } });
   return { scene, camera, ...cast };
@@ -81,23 +82,76 @@ test('one identity and outfit survive all LOD transitions and seeking', () => {
   assert.equal(scene.children.length, 0);
 });
 
+test('both projected shadows extend from the boots away from the practical, including after a seek', () => {
+  const lantern = new T.PointLight();
+  lantern.position.set(-2.5, 4, 31);
+  const { scene, update, dispose } = setup(lantern);
+  const shadows = scene.getObjectByName('Tree light shadows');
+  function projected(t) {
+    update(t, 0);
+    const matrices = [];
+    for (const [i, hero] of ['Santa', 'Courier'].entries()) {
+      const p = scene.getObjectByName(hero).getWorldPosition(new T.Vector3());
+      const away = p.clone().sub(lantern.position).setY(0).normalize();
+      const m = new T.Matrix4();
+      shadows.getMatrixAt(shadows.count - 2 + i, m);
+      const direction = new T.Vector3().setFromMatrixColumn(m, 2);
+      const centre = new T.Vector3().setFromMatrixPosition(m).setY(0);
+      assert.ok(centre.clone().addScaledVector(direction, -.255).distanceTo(p.setY(0)) < 1e-5);
+      assert.ok(direction.normalize().dot(away) > .99999);
+      matrices.push(m.toArray());
+    }
+    return matrices;
+  }
+  const start = projected(53), delivery = projected(60);
+  assert.deepEqual(start[0], delivery[0]);
+  assert.notDeepEqual(start[1], delivery[1]);
+  assert.deepEqual(projected(67), start);
+  assert.deepEqual(projected(150), delivery);
+  lantern.position.set(2, 5, 27);
+  const moved = projected(60);
+  assert.notDeepEqual(moved[0], delivery[0]);
+  assert.notDeepEqual(moved[1], delivery[1]);
+  dispose();
+});
+
 test('courier plants each boot on a fixed print, even in reverse', () => {
   const { scene, update, dispose } = setup();
   const boots = scene.getObjectByName('Courier').children.filter(obj => obj.name === 'Courier boot');
   assert.equal(boots.length, 2);
   const tracks = scene.getObjectByName('Tracks in snow');
+  const contacts = scene.getObjectByName('Cast contacts');
+  const coat = scene.getObjectByName('Courier coat');
+  const matrix = new T.Matrix4();
+  const print = new T.Vector3();
+  const centre = new T.Vector3();
+  const hips = [];
   const initial = tracks.count;
   let previous = [];
   for (let frame = 0; frame <= 420; frame++) {
     update(53 + frame / 30, 0);
+    hips.push(coat.rotation.x);
     const feet = boots.map(boot => boot.getWorldPosition(new T.Vector3()));
     assert.ok(feet.some(p => Math.abs(p.y) < 1e-6));
     feet.forEach((p, i) => {
       if (p.y < 1e-6 && previous[i]?.y < 1e-6) assert.ok(p.distanceTo(previous[i]) < 1e-5);
+      centre.set(0, 0, .036).applyMatrix4(boots[i].matrixWorld).setY(0);
+      contacts.getMatrixAt(contacts.count - 2 + i, matrix);
+      assert.ok(print.setFromMatrixPosition(matrix).setY(0).distanceTo(centre) < 1e-5);
+      if (p.y < 1e-6) {
+        let distance = Infinity;
+        for (let slot = initial - 2; slot < tracks.count; slot++) {
+          tracks.getMatrixAt(slot, matrix);
+          distance = Math.min(distance, print.setFromMatrixPosition(matrix).setY(0).distanceTo(centre));
+        }
+        assert.ok(distance < 1e-5, `missing print at frame ${frame}, foot ${i}`);
+      }
     });
     previous = feet;
   }
   assert.equal(tracks.count, initial + 10);
+  assert.ok(Math.max(...hips.slice(0, 150)) > .08);
+  assert.ok(Math.min(...hips.slice(270)) < -.1);
   update(53, 0);
   assert.equal(tracks.count, initial);
   update(60, 0);
@@ -231,12 +285,56 @@ test('both of Santa’s boot soles have flat contact across the toe and heel', (
   dispose();
 });
 
+test('each planted hoof pushes snow forward, and all snow marks stay outside the branches', () => {
+  const { scene, update, dispose } = setup();
+  update(60, 0);
+  const matrix = new T.Matrix4(), mark = new T.Vector3();
+  for (const name of ['Tracks in snow', 'Cloven hoof marks']) {
+    const batch = scene.getObjectByName(name);
+    assert.ok(batch.count <= batch.instanceMatrix.count);
+    for (let i = 0; i < batch.count; i++) {
+      batch.getMatrixAt(i, matrix);
+      mark.setFromMatrixPosition(matrix);
+      assert.ok(Math.hypot(mark.x, mark.z) - matrix.getMaxScaleOnAxis() * .71 > 18);
+    }
+  }
+  const hooves = scene.getObjectByName('Cloven hoof marks');
+  assert.equal(hooves.count, 64);
+  const seen = new Set();
+  for (let i = 0; i < hooves.count; i += 2) {
+    hooves.getMatrixAt(i, matrix);
+    mark.setFromMatrixPosition(matrix);
+    const x = deerX.find(c => Math.abs(c - mark.x) < .5);
+    const dz = Math.abs(mark.z - 28) - .748;
+    assert.ok(x && Math.abs(Math.abs(dz) - .15) < .001);
+    assert.ok(matrix.elements[8] > .38);
+    seen.add(`${x}/${mark.z > 28}/${dz > 0}/${mark.x > x}`);
+  }
+  assert.equal(seen.size, 32);
+  dispose();
+});
+
 test('the wheel pair turns independently above planted runners and hooves', () => {
   const { scene, update, dispose } = setup();
   const team = scene.getObjectByName('Bentwood sleigh and traces');
   const near = scene.getObjectByName('Reindeer 4');
   const far = scene.getObjectByName('Reindeer 0');
   const vertices = team.geometry.getAttribute('position');
+  // Midpoints sit in the open gaps between the animals. Each side of each
+  // harness needs slack below the .948 m studs but above the knees.
+  for (const [i, x] of deerX.entries()) {
+    const from = i ? deerX[i - 1] + .106 : 4.301;
+    const middle = (from + x + .106) / 2;
+    for (const lane of [-1.058, -.438, .438, 1.058]) {
+      let low = Infinity, high = -Infinity;
+      for (let j = 0; j < vertices.count; j++) {
+        if (Math.abs(vertices.getX(j) - middle) > .1 || Math.abs(vertices.getZ(j) - lane) > .12) continue;
+        low = Math.min(low, vertices.getY(j));
+        high = Math.max(high, vertices.getY(j));
+      }
+      assert.ok(low > .5 && low < high && high < .85, `trace at ${middle}, ${lane}: ${low}..${high}`);
+    }
+  }
   const runners = [new T.Box3(), new T.Box3()];
   const feet = new Set();
   for (let i = 0; i < vertices.count; i++) {

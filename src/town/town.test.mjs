@@ -156,3 +156,26 @@ test('presents rest on the snow and pin lights leave dark gaps', () => {
     part.dispose()
   }
 })
+
+test('many town roofs have an off-centre ridge while every slope still meets its walls', () => {
+  const scene = new Scene()
+  const town = createTown({ scene, seed: 1225, renderer: { domElement: { height: 1080 } } })
+  const gables = scene.children[0].children.find(o => o.isInstancedMesh && !o.geometry.index
+    && o.geometry.getAttribute('position').count === 6)
+  const a = new Matrix4(), b = new Matrix4(), size = new Vector3(), other = new Vector3()
+  const ridge = new Vector3(), opposite = new Vector3()
+  let uneven = 0
+  assert.equal(gables.count % 2, 0)
+  for (let i = 0; i < gables.count; i += 2) {
+    gables.getMatrixAt(i, a)
+    gables.getMatrixAt(i + 1, b)
+    size.setFromMatrixScale(a)
+    other.setFromMatrixScale(b)
+    // Both halves share the ridge line and height, whatever their widths.
+    assert.ok(ridge.setFromMatrixPosition(a).distanceTo(opposite.setFromMatrixPosition(b)) < 1e-4)
+    assert.ok(Math.abs(size.y - other.y) < 1e-4 && Math.min(size.x, other.x) > 0.5)
+    if (Math.max(size.x, other.x) / Math.min(size.x, other.x) > 1.15) uneven++
+  }
+  assert.ok(uneven > 120, `${uneven} asymmetrical roofs of ${gables.count / 2}`)
+  town.dispose()
+})

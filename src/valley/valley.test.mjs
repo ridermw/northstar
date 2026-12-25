@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Matrix4, PerspectiveCamera, Scene, Vector3 } from 'three'
 import { createEmbankment, slope } from '../embankment.ts'
+import { inletDistance } from '../coast.ts'
 import { createEnvironment, heightAt } from '../environment/index.ts'
 import { followTrain, tour } from '../director/tour.ts'
 import { BRIDGE_HALF, routeLength, trainPose } from '../railway/route.ts'
@@ -52,6 +53,25 @@ test('all four corners of every cabin reach its snow bank', () => {
   hill.geometry.dispose();hill.material.dispose()
 })
 
+test('the channel leaves open water below the star and curves under the eastern spans', () => {
+  const camera = new PerspectiveCamera(40, 16/9, .12, 3200)
+  tour(camera, 0)
+  camera.updateMatrixWorld()
+  for (let z=171; z<=213; z++) {
+    const x = z * camera.position.x / camera.position.z
+    for (const dx of [-8,0,8]) {
+      assert.ok(Math.max(riverbank(x+dx,z),elevation(x+dx,z)) < -8, `blocked reflection ${x+dx},${z}`)
+    }
+  }
+  for (const [z,span] of [[225,80],[245,54],[270,37],[305,18]]) {
+    for (let x=channel(z)-span/2; x<=channel(z)+span/2; x++) {
+      assert.ok(riverbank(x,z) < -8, `narrow channel at ${x},${z}`)
+    }
+  }
+  assert.ok(channel(305)>105 && channel(305)<135)
+  assert.ok(!grove(seed).some(p=>p.x>35 && p.x<56 && p.z<225))
+})
+
 test('village spruce placement is stable and keeps the square and railway clear', () => {
   const forest=grove(seed), town=townPines(seed)
   assert.deepEqual(grove(seed),forest)
@@ -61,10 +81,16 @@ test('village spruce placement is stable and keeps the square and railway clear'
     assert.ok(bridgeDistance(p.x,p.z)>=6 && p.y+p.h<30)
     assert.ok(!huts.some(([x,z,size])=>Math.hypot(x-p.x,z-p.z)<7*size))
   }
-  for(const p of town) assert.ok(Math.hypot(p.x,p.z)>56)
+  for(const p of town) {
+    assert.ok(Math.hypot(p.x,p.z)>56)
+    assert.ok(inletDistance(p.x,p.z)<-p.h*.13-1)
+  }
   const scene=new Scene(), bankTrees=[]
   const bank=createEmbankment({scene,seed},bankTrees)
   assert.ok(bankTrees.length>1000)
+  const windward=bankTrees.filter(p=>p.x>72 && p.x<171 && p.z < -208)
+  assert.ok(windward.length>70)
+  for (const tree of windward) assert.ok(tree.y+tree.h<33)
   bank.dispose()
   assert.equal(scene.children.length,0)
 })

@@ -1,10 +1,16 @@
 import * as T from 'three';
 import { compass, gold } from './handoff.ts';
 import { Model, type Point } from './model.ts';
+import { sweep } from './tailor.ts';
 
 const lacquer = 0xc0212d, velvet = 0x781326, bridle = 0x492328, ivory = 0xffd9a1;
 const scarlet = 0xf33227, shearling = 0xffedc9;
 export const deerX = [6.1, 8.64, 11.18, 13.72];
+export const hitchLane = .748;
+
+export function hoofCenter(x: number, z: number, side: number, end: number) {
+  return { x: x + end * (.401 + .079 * side), z: z + side * .15 };
+}
 
 // A single stitched surface per cushion. The two diagonal seams meet at
 // recessed brass buttons, with the velvet puffed up between the stitches.
@@ -168,9 +174,10 @@ function deer(m: Model, x: number, z: number, index: number, parent: T.Group, ma
       m.ball(ivory, [x - .184 - j * .117, 1.058 + (j % 2) * .052, z + side * (.246 - .023 * j)], .039, .021, .013, 5);
     }
     for (const end of [-1, 1]) {
-      const h = x + end * .401, k = z + side * .15;
+      const h = x + end * .401;
+      const { x: toe, z: k } = hoofCenter(x, z, side, end);
       const knee: Point = [h - .075, .468, k];
-      const foot: Point = [h + .079 * side * end, .11, k];
+      const foot: Point = [toe, .11, k];
       m.ball(coat, [h, .842, k], .178, .287, .132, 7);
       m.rod(coat, [h, .877, k], knee, .131, .059, 7, true);
       m.ball(coat, knee, .071, .071, .071, 5);
@@ -202,17 +209,47 @@ function deer(m: Model, x: number, z: number, index: number, parent: T.Group, ma
   return head.mesh(`Reindeer ${index}`, material, parent, [x + .651, 1.483, z]);
 }
 
+// Flat leather with a lighter cut edge. Both ends terminate at the harness
+// studs; the slack hangs clear of the flanks and the curled runners.
+function trace(m: Model, side: number, pair: number, outside: boolean) {
+  const offset = outside ? side : -side;
+  const z = hitchLane * side + .31 * offset;
+  const from = pair ? deerX[pair - 1] + .106 : 4.301;
+  const to = deerX[pair] + .106;
+  const sag = .117 * (to - from) + .033 * Math.sin(pair * 1.68 + offset);
+  const startZ = pair ? z : .739 * side;
+  function point(t: number, rise = 0, out = 0): Point {
+    const bow = 4 * t * (1 - t);
+    const lane = T.MathUtils.lerp(startZ, z, 1 - (1 - t) ** 3);
+    return [T.MathUtils.lerp(from, to, t), .948 - sag * bow + rise, lane + offset * (.047 * bow + out)];
+  }
+  const width = outside ? .037 : .029;
+  sweep(m, bridle, [0, .2, .4, .6, .8, 1].map(t => [...point(t), width, .016]), 8);
+  if (!pair && outside) {
+    m.ball(gold, point(0), .077, .077, .053, 10);
+    m.add(new T.TorusGeometry(.062, .013, 6, 12).translate(...point(0, 0, .038)), 0xc07533);
+  }
+  if (!outside) return;
+  m.curve(0xb76835, .007, ...[0, .2, .4, .6, .8, 1].map(t => point(t, .026, .01)));
+  // An adjustment strap passes through a brass keeper near the breast band.
+  const cinch = .827;
+  const tilt = Math.atan(4 * sag * (2 * cinch - 1) / (to - from));
+  m.box(0x823f28, point(cinch, 0, .017), .228, .066, .018, tilt);
+  m.box(gold, point(cinch, 0, .025), .091, .094, .019, tilt);
+  m.box(bridle, point(cinch, 0, .036), .065, .062, .009, tilt);
+  m.box(gold, point(cinch, 0, .044), .016, .069, .009, tilt);
+  for (const t of [.789, .862]) m.ball(gold, point(t, 0, .029), .013, .013, .009, 6);
+}
+
 export function team(parent: T.Group, material: T.Material) {
   const m = new Model();
   sleigh(m);
   const heads: T.Mesh[] = [];
   for (const s of [-1, 1]) {
-    let last = 4.301;
-    for (const x of deerX) {
-      heads.push(deer(m, x, .748 * s, heads.length, parent, material));
-      const z = 1.043 * s;
-      m.curve(bridle, .021, [last, .948, last < 5 ? .74 * s : z], [(last + x) / 2, .768, z], [x + .106, .948, z]);
-      last = x + .106;
+    for (const [pair, x] of deerX.entries()) {
+      heads.push(deer(m, x, hitchLane * s, heads.length, parent, material));
+      trace(m, s, pair, true);
+      trace(m, s, pair, false);
     }
   }
   m.mesh('Bentwood sleigh and traces', material, parent);

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { Context, Part } from '../core/types'
 import { riverbank } from '../valley/land.ts'
+import { docks, landing } from '../valley/harbor.ts'
 import { boughAtlas, snowySpruce } from './boughs.ts'
 import { routeLength, sampleTrack } from '../railway/route.ts'
 
@@ -68,13 +69,21 @@ function overlook(x: number, z: number, seed: number) {
   return Math.max(ridge,drift(x,z,seed))*fade(0,10,edge)-12
 }
 
+// Wind slab breaks into short scarps that face the valley.
+function crust(x: number, z: number, seed: number) {
+  const along = .8*x-.6*z+7*noise(x/11,z/11,seed+63)
+  const step = along/6.5-Math.floor(along/6.5)
+  const broken = fade(.38,.62,noise(x/6,z/6,seed+64))
+  return broken*(1.5*step-1.5*fade(.86,1,step)) + .7*(noise(x/1.7,z/1.7,seed+65)-.5)
+}
+
 // A loaded cornice below the opening camera. It carries the two near firs and
 // falls away to the east, before the engine and the first open arch.
 function drift(x: number, z: number, seed: number) {
   const along = (x-50)*.87-(z-375)*.49, across = (x-50)*.49+(z-375)*.87
   const reach = Math.hypot(along/(along<0 ? 44 : 62),across/(across<0 ? 40 : 46))
   if (reach>=1) return 0
-  const pillows = 8*(noise(x/7,z/7,seed+61)-.5)+5*Math.abs(noise(x/4.3,z/4.3,seed+62)*2-1)-2.5
+  const pillows = 8*(noise(x/7,z/7,seed+61)-.5)+4*Math.abs(noise(x/4.3,z/4.3,seed+62)*2-1)-2.5+crust(x,z,seed)
   return fade(1,.42,reach)*(73-.62*Math.max(0,along)+pillows)
 }
 
@@ -133,7 +142,7 @@ function mountains(x: number, z: number, seed: number) {
   const blade = azimuth + .023*cleft + .007*(ribs-.5)
   // Frost-shattered teeth between the named summits.
   const teeth = 15*(1-Math.abs(noise(blade*58,nz*2,seed+71)*2-1)) + 8*(1-Math.abs(noise(blade*131,nz*3,seed+72)*2-1)) - 13
-  const relief = (ribs-.57)*.23 + cleft*.13
+  const relief = (ribs-.57)*.38 + cleft*.2
   let glacier = 22 + 34*noise(x/315,z/241,seed)
   if (r < 1400) {
     const crest = 1070 + (noise(nx*7,nz*7,seed+17)-.5)*165
@@ -306,6 +315,9 @@ function islands(seed: number) {
   land.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2))
   const material = new THREE.MeshLambertMaterial({vertexColors:true,map:powder(seed)})
   material.color.setScalar(255/182)
+  // The same powder breaks up the moonlight on the near drifts.
+  material.bumpMap = material.map
+  material.bumpScale = 1.1
   return new THREE.Mesh(land,material)
 }
 
@@ -384,27 +396,41 @@ function ranges(seed: number, quality: Quality) {
         float r = length(world.xz);
         float alpine = smoothstep(710.,940.,r);
         float farRange = smoothstep(1210.,1480.,r);
-        vec3 n = normalize(mix(slope,face,.17+.31*alpine));
+        vec3 n = normalize(mix(slope,face,.3+.4*alpine));
+        // Cut couloirs and buttresses finer than the mesh. The relief is fixed
+        // to the rock, and fades out before it can shimmer in the distance.
+        vec2 q = world.xz*.021 + world.y*vec2(.012,-.017);
+        float warp = grain(q*.6);
+        float buttress = 1.-abs(2.*grain(q+warp*1.7)-1.);
+        float couloir = 1.-abs(2.*grain(q*2.7+warp*2.3)-1.);
+        float upper = smoothstep(18.,85.,world.y);
+        float relief = (12.*buttress+4.5*couloir)*alpine*upper;
+        vec3 dx = dFdx(world), dy = dFdy(world);
+        vec3 rx = cross(dy,face), ry = cross(face,dx);
+        float area = dot(dx,rx);
+        vec3 bump = (dFdx(relief)*rx+dFdy(relief)*ry)*sign(area)/max(abs(area),.0001);
+        n = normalize(n-bump*min(1.,1.1/max(length(bump),.0001)));
         // Drift along the fall line. Rock ribs cut through the snow on steep
         // faces, while the broad, gently sloping glacial shelves stay white.
         vec2 p = world.xz + world.y*vec2(.29,-.44);
         float drift = grain(p*.016);
         float vein = grain(vec2(p.x*.093+p.y*.034,p.y*.037) + drift*3.);
         float grit = grain(p*.34+world.y*.13);
-        float cover = n.y + .29*(drift-.5) + .33*(vein-.5) + .19*(grit-.5);
-        float crown = smoothstep(62.,150.,world.y+23.*(drift-.5));
+        float cover = mix(n.y,slope.y,.45) - .16*(1.-buttress)*upper + .1*(1.-upper) + .29*(drift-.5) + .33*(vein-.5) + .19*(grit-.5);
+        float crown = smoothstep(55.,150.,world.y+23.*(drift-.5));
         float saddle = (1.-smoothstep(.021,.082,abs(world.x/r+.209))) * alpine * (1.-farRange);
         float snow = smoothstep(.71,.99,cover + .10*alpine + .18*crown - .29*saddle);
-        float light = max(0.,dot(n,normalize(vec3(-.88,.75,-.14))))*(1.-.81*shadow);
-        vec3 stone = mix(vec3(.036,.06,.108),vec3(.165,.22,.31),light);
-        vec3 frost = mix(vec3(.105,.165,.26),vec3(.6,.68,.79),light);
+        float light = smoothstep(.08,.95,dot(n,normalize(vec3(-.88,.62,.1))))*(1.-.81*shadow);
+        vec3 stone = mix(vec3(.055,.085,.14),vec3(.17,.225,.315),light);
+        vec3 frost = mix(vec3(.135,.19,.29),vec3(.5,.575,.69),light);
         frost += vec3(.134,.15,.17)*crown*(.24+.76*light);
         float ice = smoothstep(.64,.87,vein*.54+grit*.46)*light*crown;
-        vec3 col = mix(stone,frost+ice*vec3(.10,.14,.18),snow) * (.823+.24*grit+.14*vein-.19*shadow);
+        frost *= .62+.38*smoothstep(20.,120.,world.y);
+        vec3 col = mix(stone,frost+ice*vec3(.10,.14,.18),snow) * mix(1.,.72+.28*smoothstep(.12,.6,buttress),upper) * (.823+.24*grit+.14*vein-.19*shadow);
         float mist = 1.-smoothstep(4.,92.,world.y+(drift-.5)*35.);
-        float haze = .03 + .06*alpine + .13*farRange + .27*mist;
+        float haze = .03 + .05*alpine + .15*farRange + .3*mist*(.5+drift);
         haze += .12*smoothstep(550.,1850.,length(world-cameraPosition));
-        col = mix(col,vec3(.282,.367,.505),haze) * (1.-.15*saddle);
+        col = mix(col,vec3(.21,.275,.39),haze) * (1.-.15*saddle);
         gl_FragColor = vec4(pow(col,vec3(2.2)),1.);
         #include <colorspace_fragment>
       }`,
@@ -530,7 +556,7 @@ function forest(seed: number, quality: Quality) {
   }
   // Trunk positions, crown elevations and spread. The first two stand close to
   // the opening camera, clear of the path it takes back over the ridge.
-  const framing = [[55,375.5,108,.74],[47.5,364,79,.58],[-9,316,52,1],[103,314,31,1]]
+  const framing = [[44.5,366,107,.92],[52.2,365.6,79,.86],[-9,316,52,1],[103,314,31,1]]
   for (const [i,[x,z,top,spread]] of framing.entries()) {
     const y = Math.max(overlook(x,z,seed),riverbank(x,z)), h = top-y
     tree.position.set(x,y-.16,z)
@@ -549,7 +575,8 @@ function forest(seed: number, quality: Quality) {
   return trees.map((matrices,detail) => {
     const mat = new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide})
     if (detail===3) {
-      mat.map = boughAtlas(randomStream(seed+274))
+      mat.map = mat.bumpMap = boughAtlas(randomStream(seed+274))
+      mat.bumpScale = 1.4
       mat.alphaTest = .35
     }
     const low = quality==='low'
@@ -588,7 +615,7 @@ function sky(time: THREE.IUniform<number>, seed: number) {
       }
       void main() {
         vec3 d = normalize(ray);
-        vec3 col = mix(vec3(.326,.42,.55),vec3(.048,.096,.201),smoothstep(-.076,.296,d.y));
+        vec3 col = mix(vec3(.235,.305,.42),vec3(.048,.09,.18),smoothstep(-.076,.27,d.y));
         col *= 1.-.54*smoothstep(.24,.95,d.y);
         if (d.y < .49) {
           // Every oscillation closes on the 90 s shot, including the noise
@@ -606,8 +633,8 @@ function sky(time: THREE.IUniform<number>, seed: number) {
           // A distant band stands just clear of the summits at the head of the fjord.
           float low = .043+.017*sin(8.3*u+.7+.5*drift.x)+.006*sin(29.*u+drift.y);
           float rays = .55+.45*grain(vec2(118.*u+2.*fold,drift.y));
-          float span = smoothstep(-.46,-.16,d.x)*(1.-smoothstep(.2,.52,d.x))*smoothstep(0.,-.5,d.z);
-          col += span*rays*smoothstep(-.03,.014,d.y-low)*exp(-max(d.y-low,0.)*21.)*vec3(.04,.16,.106);
+          float span = (.35+.65*smoothstep(-.16,.12,d.x))*smoothstep(-.46,-.2,d.x)*(1.-smoothstep(.2,.52,d.x))*smoothstep(0.,-.5,d.z);
+          col += span*rays*smoothstep(-.03,.014,d.y-low)*exp(-max(d.y-low,0.)*21.)*vec3(.075,.31,.19);
           col += (1.-smoothstep(.17,.49,d.y)) * (
             (veil-.5)*vec3(.049,.057,.071) + glow*(.18+beam)*vec3(.076,.212,.156));
         }
@@ -666,9 +693,53 @@ function valleyMist() {
   return mist
 }
 
-function fjord(time: THREE.IUniform<number>) {
+// Bake the finished shoreline and moored boats into one small lookup. Ice then
+// follows any change to the banks. R is metres to land / 40, G is mooring shade.
+const inlet = {x:-216,z:112,width:216,height:120,cell:2}
+
+function inletMap(seed: number) {
+  const {x:x0,z:z0,width,height,cell} = inlet
+  const range = new Float32Array(width*height)
+  for (let j=0; j<height; j++) for (let i=0; i<width; i++) {
+    const x = x0+(i+.5)*cell, z = z0+(j+.5)*cell
+    range[j*width+i] = Math.max(heightAt(x,z,seed),riverbank(x,z))>sea+.05 ? 0 : 99
+  }
+  // Two sweeps carry the nearest shore across the open water.
+  const relax = (i: number, j: number, di: number, dj: number) => {
+    const a = i+di, b = j+dj
+    if (a<0 || a>=width || b<0 || b>=height) return
+    const k = j*width+i
+    range[k] = Math.min(range[k],range[b*width+a]+cell*Math.hypot(di,dj))
+  }
+  for (const dir of [-1,1]) for (let n=0; n<width*height; n++) {
+    const k = dir<0 ? n : width*height-1-n
+    const i = k%width, j = Math.floor(k/width)
+    relax(i,j,dir,0); relax(i,j,0,dir); relax(i,j,dir,dir); relax(i,j,-dir,dir)
+  }
+  const data = new Uint8Array(width*height*4)
+  for (let j=0; j<height; j++) for (let i=0; i<width; i++) {
+    const k = j*width+i, x = x0+(i+.5)*cell, z = z0+(j+.5)*cell
+    let shade = 0
+    for (const {x:dock,length} of docks) {
+      const end = landing(dock)+13.8+length
+      // A pier and the hull beside it, smeared towards the ridge camera.
+      const pier = fade(4.4,2,Math.abs(x-dock-.6))*fade(end+13,end,z)
+      const hull = fade(4.6,1.8,Math.abs(x-dock-6))*fade(end+17,end+4,z)*fade(end-13,end-10,z)
+      shade = Math.max(shade,pier,hull)
+    }
+    data[4*k] = 255*Math.min(1,range[k]/40)
+    data[4*k+1] = 255*shade
+    data[4*k+3] = 255
+  }
+  const map = new THREE.DataTexture(data,width,height)
+  map.minFilter = map.magFilter = THREE.LinearFilter
+  map.needsUpdate = true
+  return map
+}
+
+function fjord(time: THREE.IUniform<number>, seed: number) {
   const mat = new THREE.ShaderMaterial({
-    uniforms: {time},
+    uniforms: {time, inlet: {value:inletMap(seed)}},
     vertexShader:`
       varying vec3 world;
       void main() {
@@ -678,6 +749,7 @@ function fjord(time: THREE.IUniform<number>) {
     fragmentShader:`
       varying vec3 world;
       uniform float time;
+      uniform sampler2D inlet;
       ${field}
       float lobe(float x, float width) {
         return 1./(1.+x*x/(width*width));
@@ -687,19 +759,16 @@ function fjord(time: THREE.IUniform<number>) {
         return smoothstep(0.,3.,dz) * lobe(world.x-lamp.x-dz*ray.x+bend*.51,1.04)
           * lobe(dz*ray.y-4.56,5.5);
       }
-      float brashIce(vec2 p) {
-        // Ice rafts collect in the lee of the quay and the two wooded banks.
+      float raftIce(vec2 p, float shore) {
+        // Thin sheets hold against the banks and break up towards the channel.
         // Their outlines stay anchored even while ripples move past them.
-        float cove = (p.y-(p.x<0. ? 235. : 193.))/18.;
-        float inlet = abs(p.x)-(p.x<0. ? 65. : 125.)-cove*cove;
-        float bank = min(inlet,min(p.y-165.,340.-p.y));
-        float d = min(18.-bank,max(p.y-124.,abs(p.x)-184.));
-        if (d>35.) return 0.;
-        float raft = grain(p*vec2(.071,.117));
-        float plate = grain(p*vec2(.37,.57)+raft);
-        float broken = grain(p*1.43);
-        float pack = .56*raft+.33*plate+.11*broken-.24*smoothstep(0.,35.,d);
-        return smoothstep(.62,.69,pack)*(.52+.32*plate+.16*broken);
+        if (shore>19.) return 0.;
+        float sheet = grain(p*vec2(.062,.105)+4.);
+        float plate = grain(p*vec2(.31,.47)+sheet*2.);
+        float broken = grain(p*1.27);
+        float pack = .55*sheet+.31*plate+.14*broken-.015*max(0.,shore-3.);
+        float crack = smoothstep(.02,.09,abs(grain(p*vec2(.19,.27)+plate*.6)-.5));
+        return smoothstep(.49,.53,pack)*crack*(.5+.34*plate+.16*broken);
       }
       void main() {
         vec3 v = cameraPosition-world;
@@ -715,6 +784,8 @@ function fjord(time: THREE.IUniform<number>) {
         col *= .4+.72*wind+.52*chop;
         col += vec3(.074,.097,.134)*smoothstep(.63,.82,chop)*wind;
         if (world.z>112. && world.z<365. && abs(world.x)<310.) {
+          vec2 cove = texture2D(inlet,(world.xz-vec2(${inlet.x}.,${inlet.z}.))/vec2(${inlet.width*inlet.cell}.,${inlet.height*inlet.cell}.)).rg;
+          float shore = cove.x*40.;
           if (v.z>0.) {
             // Project the broken reflection back to each light's depth. The
             // outer pier lights sit much closer to the water than the quay.
@@ -740,18 +811,28 @@ function fjord(time: THREE.IUniform<number>) {
             float cabins = lobe(min(west,east),1.48)*lobe((world.z-143.)*ray.y-8.,6.5)*smoothstep(142.,149.,world.z);
             float treeX = world.x-world.z*ray.x+bend*2.3;
             float treeY = world.z*ray.y + (wave-.5)*13.;
-            float garland = lobe(treeX,6.4)*lobe(treeY-54.,29.);
-            float star = lobe(treeX,2.3)*lobe(treeY-87.7,17.);
+            // The tree is the tallest light in town. Its column runs unbroken in
+            // depth but wanders sideways, splitting into strands on the chop.
+            float phase = time*.01745329252;
+            vec2 drift = vec2(sin(phase*12.),cos(phase*12.));
+            float wander = 5.2*(grain(vec2(world.z*.21,3.)+.5*drift)-.5)+2.6*(ripple-.5);
+            float column = lobe(treeX+wander,1.7)+.5*lobe(treeX+wander*1.6-4.4,.9)+.4*lobe(treeX-wander+4.7,.8);
+            column *= smoothstep(6.,30.,treeY)*(1.-smoothstep(92.,125.,treeY));
+            float rung = grain(vec2(world.x*.24+wind*2.,world.z*1.15)+vec2(.7,1.6)*drift);
+            float fleck = grain(vec2(world.x*.9,world.z*2.7)+vec2(1.3,2.2)*drift.yx);
+            float broken = .16+1.35*smoothstep(.4,.66,.68*rung+.32*fleck);
+            column *= broken*(1.-.8*cove.y);
             float glint = .13+.56*smoothstep(.42,.65,chop)+1.26*smoothstep(.61,.82,chop);
             float sparkle = smoothstep(.57,.87,.64*tiny+.36*ripple);
-            float lights = lantern+.87*windows+1.08*pier+.69*cabins;
-            float amber = lights*(glint+.5*sparkle)+(.8*garland+.51*star)*(.74*glint+1.36*sparkle);
+            float lights = (.4*lantern+.34*windows+.55*pier+.3*cabins)*(1.-.62*cove.y);
+            float amber = lights*(glint+.5*sparkle)+1.5*column;
             // Hold colour in overlapping reflections rather than clipping
             // the whole run of glints to the same bright orange.
             amber /= 1.+.58*amber;
-            col += vec3(1.,.644,.303)*amber + vec3(.047,.133,.221)*smoothstep(.53,1.,amber);
+            col = mix(col,col*(1.-.35*cove.y),.8);
+            col += vec3(.98,.6,.245)*amber*.86;
           }
-          col = mix(col,vec3(.32,.41,.52),brashIce(world.xz));
+          col = mix(col,vec3(.31,.385,.49),raftIce(world.xz,shore));
           float across = world.z-280.-.24*world.x;
           float under = 1.-smoothstep(3.,22.,abs(across));
           // The masonry spans widen towards mid-channel. Measure in bridge
@@ -816,7 +897,7 @@ function snowfall(time: THREE.IUniform<number>, seed: number, quality: Quality) 
 
 export function createEnvironment(ctx: Context, quality: Quality = 'high'): Part {
   const time = {value:ctx.clock.time}
-  const objects = [sky(time,ctx.seed), ranges(ctx.seed,quality), islands(ctx.seed), fjord(time),
+  const objects = [sky(time,ctx.seed), ranges(ctx.seed,quality), islands(ctx.seed), fjord(time,ctx.seed),
     ...forest(ctx.seed,quality), snowfall(time,ctx.seed,quality), valleyMist()]
   const group = new THREE.Group()
   group.name = 'Midnight fjord'
@@ -829,6 +910,7 @@ export function createEnvironment(ctx: Context, quality: Quality = 'high'): Part
       for (const obj of objects) {
         if (obj instanceof THREE.InstancedMesh) obj.dispose()
         if (obj.material instanceof THREE.MeshLambertMaterial) obj.material.map?.dispose()
+        else if (obj.material instanceof THREE.ShaderMaterial) obj.material.uniforms.inlet?.value.dispose()
         obj.geometry.dispose()
         obj.material.dispose()
       }

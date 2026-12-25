@@ -208,7 +208,16 @@ function santa(parent: T.Group, material: T.Material) {
   return { waving, receiving, wrist, ...portrait(parent, material) };
 }
 
-export const walk = { start: -3.15, distance: 2.147, steps: 10, z: 28.209 };
+export const walk = { start: -3.15, distance: 2.147, steps: 10, z: 28.209, yaw: 1.21 };
+
+const sinYaw = Math.sin(walk.yaw), cosYaw = Math.cos(walk.yaw);
+
+// In world space the centre of the sole is 36 mm ahead of the ankle.
+export function sole(side: number) {
+  return { x: .036 * sinYaw + side * .09 * cosYaw, z: walk.z + .036 * cosYaw - side * .09 * sinYaw };
+}
+
+export type CourierPose = { x: number; steps: number; feet: { x: number; z: number; lift: number }[] };
 
 export function landing(step: number) {
   if (step <= 0) return 0;
@@ -218,8 +227,8 @@ export function landing(step: number) {
 export function handoff(parent: T.Group, material: T.Material) {
   const { waving, receiving, wrist, head, gaze, beard } = santa(parent, material);
   const up = new T.Vector3(0, 1, 0), reach = new T.Vector3();
-  const { courier, arms, messenger, glance } = makeCourier(parent, material);
-  courier.rotation.y = 1.21;
+  const { courier, torso, arms, messenger, glance } = makeCourier(parent, material);
+  courier.rotation.y = walk.yaw;
   const legs = [-1, 1].map(side => {
     const leg = new Model();
     leg.rod(leather, [0, -.262, 0], [0, 0, 0], .069, .076, 16);
@@ -233,8 +242,9 @@ export function handoff(parent: T.Group, material: T.Material) {
     piping(shoe, 0x995332, [0, .037, .036], .079, .006, 1.62);
     shoe.curve(0x935335, .004, [-.071, .065, .094], [0, .083, .162], [.071, .065, .094]);
     const boot = shoe.mesh('Courier boot', material, courier);
-    return { shin, boot, side };
+    return { shin, boot, side, offset: sole(side) };
   });
+  const feet = legs.map(({ offset }) => ({ x: walk.start + offset.x, z: offset.z, lift: 0 }));
   const box = new Model();
   gift(box);
   const parcel = box.mesh('Last parcel', material, parent);
@@ -250,31 +260,41 @@ export function handoff(parent: T.Group, material: T.Material) {
     const stride = walk.distance / walk.steps;
     const beat = progress * Math.PI;
     courier.position.set(walk.start + stride * progress, -.027 * Math.sin(beat) ** 2, walk.z - 28);
+    const drive = ease(53, 53.7) - ease(57.3, 58);
+    const back = ease(62, 62.7) - ease(66.3, 67);
+    const offer = ease(57.8, 58.78) - ease(59.52, 60.49);
+    const pitch = .048 * drive - .072 * back + .079 * offer - .046 * Math.sin(2 * beat);
+    torso.rotation.x = pitch;
+    const hip = .33 - torso.position.y;
     // Each planted foot stays on its own print until the other one lands.
     // Reversing progress retraces the approach, including after a seek.
-    legs.forEach(({ shin, boot, side }, i) => {
+    legs.forEach(({ shin, boot, side, offset }, i) => {
       const start = 2 * Math.floor((progress - i) / 2) + i;
       const swing = T.MathUtils.smoothstep(progress, start, start + 1);
       const from = landing(start - 1), to = landing(start + 1);
-      const dx = from + (to - from) * swing - progress * stride;
-      const lift = .065 * Math.sin(swing * Math.PI) - courier.position.y;
-      const dz = dx * Math.sin(courier.rotation.y), dy = .262 - lift;
-      boot.position.set(side * .09 + dx * Math.cos(courier.rotation.y), lift, dz);
-      shin.rotation.x = -Math.atan2(dz, dy);
-      shin.rotation.z = Math.atan2(dx * Math.cos(courier.rotation.y), dy);
-      shin.scale.y = Math.hypot(dx, dy) / .262;
+      const step = from + (to - from) * swing;
+      const foot = feet[i];
+      foot.x = walk.start + step + offset.x;
+      foot.lift = .065 * Math.sin(swing * Math.PI);
+      const dx = step - progress * stride;
+      boot.position.set(side * .09 + dx * cosYaw, foot.lift - courier.position.y, dx * sinYaw);
+      shin.position.set(side * .09, torso.position.y + hip * Math.cos(pitch), hip * Math.sin(pitch));
+      reach.subVectors(shin.position, boot.position);
+      reach.y -= .068;
+      shin.scale.y = reach.length() / .262;
+      shin.quaternion.setFromUnitVectors(up, reach.normalize());
     });
     // Loosen the grip sideways first. A straight shoulder swing would drag the
     // nearer thumb through the paper and Santa's fingers on the way down.
     const loosen = ease(59, 59.83) - ease(60.45, 61.62);
     arms.scale.x = 1 + .13 * loosen;
-    arms.rotation.x = 1.61 * ease(59.74, 62.3);
+    arms.rotation.x = 1.61 * ease(59.74, 62.3) + .08 * back * Math.sin(beat);
     arms.position.z = -.056 * loosen;
     const watch = ease(54, 58) - ease(61, 64);
     const read = ease(57, 59) - ease(61, 63);
     messenger.position.z = -.052 * (1 - transfer) - .019 * watch;
-    messenger.position.y = .827 + .036 * watch;
-    messenger.rotation.x = -.17 - .22 * watch + .095 * Math.sin(transfer * Math.PI) + .036 * Math.sin(beat);
+    messenger.position.y = .827 + .036 * watch - torso.position.y;
+    messenger.rotation.x = -.17 - .22 * watch + .095 * Math.sin(transfer * Math.PI) + .036 * Math.sin(beat) - .74 * pitch;
     messenger.rotation.y = -.19 + .137 * watch + .055 * Math.sin(2.1 * time);
     messenger.rotation.z = .05 * Math.sin(beat) - .064 * read;
     const squint = ease(55.71, 55.8) - ease(55.84, 55.95) + ease(60.42, 60.52) - ease(60.56, 60.73);
@@ -301,6 +321,6 @@ export function handoff(parent: T.Group, material: T.Material) {
     wrist.quaternion.setFromUnitVectors(up, reach.normalize());
     if (time < 59) parcel.position.set(courier.position.x + .335, .927 + courier.position.y, .33);
     else parcel.position.copy(receiving.position).setY(receiving.position.y + .177);
-    return { x: courier.position.x, steps: Math.floor(approach * walk.steps) };
+    return { x: courier.position.x, steps: Math.floor(approach * walk.steps), feet };
   };
 }

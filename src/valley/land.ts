@@ -21,29 +21,30 @@ export function trimSubmerged(mesh:T.PlaneGeometry) {
 // The channel runs along the chapel cliffs, then turns across the eastern
 // spans. Leave a wooded spur between the engine and the open water.
 export function channel(z: number) {
-  return 58 + 60 * smooth(z, 198, 302) + 3.6 * Math.sin((z - 156) / 11)
-    - 45 * smooth(z, 308, 380)
+  return 54 + 67 * smooth(z, 182, 290) + 3.6 * Math.sin((z - 156) / 11)
+    - 43 * smooth(z, 304, 380)
 }
 
 export function riverbank(x: number, z: number) {
   const u = x - channel(z)
   const left = u < 0
-  const width = 11 + 18 * (1 - smooth(z, 172, 274)) + 2.8 * Math.cos(.14 * z)
+  const width = 12 + 29 * (1 - smooth(z, 217, 297)) + 2.8 * Math.cos(.14 * z)
+    + (left ? 7 * smooth(z,185,225) * (1-smooth(z,248,291)) : 0)
   const inlet = Math.abs(u) - width - (left ? 4 * Math.cos(z / 9) : 2 * Math.sin(z / 4))
-  const harbour = left ? 212 + 12 * Math.cos(x / 16) + 7 * Math.sin(x / 8) : 159 + 8 * Math.sin(x / 11)
+  const harbour = left ? 212 + 12 * Math.cos(x / 16) + 7 * Math.sin(x / 8) + 13*smooth(x,0,31) : 159 + 8 * Math.sin(x / 11)
   const headland = Math.min(z - harbour, 356 - z + 5*Math.sin(x/12), x + 130, 203 - x, inlet)
   const rocks = Math.sin(.32 * x + .21 * z) + .54 * Math.cos(.31 * z - .71 * x) + .22 * Math.sin(.7 * z + .82 * x)
   const edge = headland + rocks * 1.5
-  const side = left ? 12 : 20
+  const side = left ? 12-2.9*smooth(x,0,40) : 18
   const valley = Math.cos(.055 * x) * Math.sin(.041 * z) + .54 * Math.cos(.18 * x - .07 * z)
   const variation = Math.min(1, Math.abs(z - 280 - .24 * x) / 19)
-  const ledge = left ? 0 : 5 * smooth(z, 210, 250) * (1 - smooth(z, 258, 282))
+  const ledge = left ? 0 : 5.8 * smooth(z, 196, 222) * (1 - smooth(z, 258, 282))
   const top = 1 + (side - 8) * variation + (valley * 3.4 + rocks * .46) * (.3 + variation * .7) - ledge
-  const falloff = left ? 11 : 13 + 4 * Math.sin(x / 17 + z / 19)
+  const falloff = left ? 11 : 9 + 3.6 * Math.sin(x / 17 + z / 19)
   const h = T.MathUtils.lerp(-12, top, smooth(edge, 0, falloff))
   // Keep a solid rock shelf beneath all four corners of the promontory chapel.
   const apron = Math.hypot(Math.max(0,Math.abs(x-114)-11), Math.max(0,Math.abs(z-185)-7.5))
-  const shelf = 15.5 - 28*smooth(apron,1,19+rocks*2)
+  const shelf = 15.5 - 28*smooth(apron,1,14+rocks*2)
   return Math.min(16.5, Math.max(h,shelf))
 }
 

@@ -54,8 +54,15 @@ export function createEmbankment({scene,seed}:Context, groves:Pine[]):Part {
       const k=i*stride+j
       if (i&&j) indices.push(k-stride-1,k-1,k,k,k-stride,k-stride-1)
       if(y>-.5 && (!station || d>32) && (offset<-7 || offset>47) && random()<forest+.24) {
-        const h=7+random()**1.5*17
-        groves.push({x:x+random()*2-1,y:y-1.3,z:z+random()*2-1,h})
+        const height=7+random()**1.5*17
+        const px=x+random()*2-1,pz=z+random()*2-1
+        // The channel funnels wind over this cut. Shorten the exposed tops but
+        // keep dense pockets of full-height timber in the lee of each shoulder.
+        const wind=T.MathUtils.smoothstep(-pz,165,208)*T.MathUtils.smoothstep(px,38,72)*
+          (1-T.MathUtils.smoothstep(px,171,218))
+        const limit=29.8+1.6*Math.sin(px/9+pz/17)+.85*Math.cos(px/4-pz/3)
+        const h=T.MathUtils.lerp(height,Math.min(height,limit-y+1.3),wind)
+        if(h>2.3) groves.push({x:px,y:y-1.3,z:pz,h})
       }
     }
   }
