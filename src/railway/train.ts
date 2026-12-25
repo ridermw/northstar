@@ -14,30 +14,49 @@ const tau = 2 * Math.PI
 const wheelRadius = routeLength / (tau * Math.round(routeLength / (tau * 0.895)))
 export const STACK_X = 4.96, STACK_Y = 6.32
 
-function underframe(b: Batch, length: number, wheelbase: number) {
-  b.box(black, 0, 1.05, 0, length, 0.42, 3.12)
-  b.box(graphite, 0, 0.9, 0, length, 0.25, 0.42)
-  for (const end of sides) {
-    const axle = wheelbase * end
-    b.box(black, axle, 0.64, 0, 2.72, 0.42, 2.24)
-    for (const side of sides) {
-      b.box(graphite, axle, 0.64, side * 1.22, 2.2, 0.19, 0.11)
-      for (const offset of [-0.84, 0.84]) {
-        b.cyl(iron, axle + offset, 0.49, side * 1.03, 0.49, 0.32, 'z')
-        b.cyl(0x6c6570, axle + offset, 0.49, side * 1.24, 0.16, 0.13, 'z')
-      }
-    }
+const faces = [7.465, 3.92, 6.14]
+// Inset pivots limit link articulation as the longer engine and shorter tender
+// swing by different amounts. The drawbar passes through a flared socket.
+const pivotInset = 0.18
+
+function bogies(b: Batch, index: number) {
+  const engine = index === 0, axle = index === 1 ? 2.42 : 4.1
+  if (!engine) {
+    const length = 2 * faces[Math.min(index, 2)]
+    b.box(black, 0, 1.05, 0, length, 0.42, 3.12)
+    b.box(graphite, 0, 0.9, 0, length, 0.25, 0.42)
   }
+  // The leading and trailing trucks have different wheelbases. The five
+  // coupled driving axles stay on the rigid frame with their connecting rods.
+  const trucks = engine ? [[-6.065, 0.575], [5.86, 0.56]] : [[-axle, 0.84], [axle, 0.84]]
+  return trucks.map(([center, half]) => {
+    const pivot = new THREE.Matrix4()
+    b.mount(pivot, () => {
+      b.box(black, center, 0.64, 0, engine ? 1.72 : 2.72, 0.42, engine ? 1.82 : 2.24)
+      for (const side of sides) {
+        if (!engine) b.box(graphite, center, 0.64, side * 1.22, 2.2, 0.19, 0.11)
+        for (const x of [center - half, center + half]) {
+          if (engine) {
+            b.cyl(iron, x, 0.51, side * 1.03, 0.51, 0.29, 'z')
+            b.hoop(scarlet, x, 0.51, side * 1.18, 0.42)
+            b.cyl(gunmetal, x, 0.51, side * 1.185, 0.16, 0.13, 'z')
+            b.cyl(steel, x, 0.51, side * 1.25, 0.079, 0.052, 'z')
+          } else {
+            b.cyl(iron, x, 0.49, side * 1.03, 0.49, 0.32, 'z')
+            b.cyl(0x6c6570, x, 0.49, side * 1.24, 0.16, 0.13, 'z')
+          }
+        }
+      }
+    })
+    return { center, pivot }
+  })
 }
 
-function coupling(b: Batch, end: number, face: number, gap: number) {
-  const tip = end * (face + gap / 2)
-  b.box(graphite, end * (face + gap / 4), 0.98, 0, gap / 2, 0.21, 0.26)
-  b.box(gunmetal, tip, 0.98, end * 0.085, 0.14, 0.24, 0.17)
+function buffers(b: Batch, end: number, face: number, gap: number) {
+  b.box(gunmetal, end * (face - 0.1), 0.98, 0, 0.24, 0.26, 0.4)
   for (const side of sides) {
-    b.cyl(graphite, end * face, 1.02, side * 1.19, 0.135, gap * 0.6, 'x')
-    b.cyl(gunmetal, end * (face + gap * 0.31), 1.02, side * 1.19, 0.18, 0.065, 'x')
-    b.box(black, end * (face + gap / 4), 0.73, side * 0.69, Math.hypot(gap / 2, 0.45), 0.062, 0.08, 0, -end * Math.atan2(0.45, gap / 2))
+    b.cyl(graphite, end * face, 1.02, side * 1.19, 0.135, gap * 0.15, 'x')
+    b.cyl(gunmetal, end * (face + gap * 0.08), 1.02, side * 1.19, 0.18, 0.031, 'x')
   }
 }
 
@@ -52,7 +71,6 @@ function passenger(b: Batch, x: number, side: number, facing: number, hat: boole
 }
 
 function coach(b: Batch, index: number) {
-  underframe(b, 12.28, 4.1)
   b.box(wine, 0, 1.77, 0, 12.02, 1.24, 3.38)
   b.box(wine, 0, 3.785, 0, 12.02, 0.45, 3.38)
   b.box(wine, 0, 3, 0, 12.02, 1.24, 3.01)
@@ -66,8 +84,8 @@ function coach(b: Batch, index: number) {
   for (const side of sides) {
     b.box(wine, 5.32 * side, 3, 0, 1.38, 1.23, 3.38)
     if ((side === 1 && index > 2) || (side === -1 && index < CAR_OFFSETS.length - 1)) {
-      b.box(black, 6.17 * side, 2.58, 0, 0.44, 2.58, 1.84)
-      for (const x of [6.06, 6.18, 6.3]) b.box(graphite, x * side, 2.58, 0, 0.047, 2.65, 1.95)
+      b.box(black, 6.13 * side, 2.58, 0, 0.36, 2.58, 1.84)
+      for (const x of [6.06, 6.17, 6.28]) b.box(graphite, x * side, 2.58, 0, 0.047, 2.65, 1.95)
     }
     b.box(0x631325, 0, 1.8, side * 1.696, 11.72, 0.78, 0.03)
     for (const y of [1.34, 2.18, 3.83]) b.box(gold, 0, y, side * 1.724, 11.88, 0.045, 0.05)
@@ -105,7 +123,6 @@ function coach(b: Batch, index: number) {
 }
 
 function tender(b: Batch, plate?: Platework) {
-  underframe(b, 7.84, 2.42)
   if (plate) plate.box(0, 2.57, 7.66, 2.71, 3.32, 1)
   else b.box(iron, 0, 2.57, 0, 7.66, 2.71, 3.32)
   b.box(black, 0, 3.91, 0, 7.84, 0.19, 3.43)
@@ -142,6 +159,7 @@ export const lamps = [
 
 function locomotive(b: Batch, plate?: Platework) {
   b.box(black, -0.14, 1.33, 0, 14.65, 1.04, 1.67)
+  b.box(iron, -7.365, 1.08, 0, 0.2, 0.46, 3.04)
   b.box(iron, -0.4, 1.96, 0, 14.04, 0.26, 3.59)
   if (plate) plate.box(-5.58, 3.41, 3.23, 2.99, 3.36, 0.59)
   else b.box(iron, -5.58, 3.41, 0, 3.23, 2.99, 3.36)
@@ -300,12 +318,6 @@ function locomotive(b: Batch, plate?: Platework) {
     }
     b.box(iron, 3.78, 1.36, side * 1.48, 2.16, 0.092, 0.13)
     b.box(gunmetal, 3.78, 1.32, side * 1.54, 2.12, 0.04, 0.053)
-    for (const x of [-6.64, -5.49, 5.3, 6.42]) {
-      b.cyl(iron, x, 0.51, side * 1.03, 0.51, 0.29, 'z')
-      b.hoop(scarlet, x, 0.51, side * 1.18, 0.42)
-      b.cyl(gunmetal, x, 0.51, side * 1.185, 0.16, 0.13, 'z')
-      b.cyl(steel, x, 0.51, side * 1.25, 0.079, 0.052, 'z')
-    }
     for (const x of drivers) {
       b.cyl(black, x, wheelRadius, side * 1.01, wheelRadius, 0.23, 'z')
       b.cyl(gunmetal, x, wheelRadius, side * 1.11, wheelRadius - 0.007, 0.042, 'z')
@@ -409,11 +421,11 @@ function fresnelLens() {
 export function buildTrain(parent: THREE.Group, seed = 1225) {
   const metal = enamel(seed)
   const scans = surface('iron')
-  const faces = [7.465, 3.92, 6.14]
   const cars = CAR_OFFSETS.map((offset, index) => {
     const group = new THREE.Group()
     group.name = index === 0 ? 'Locomotive' : index === 1 ? 'Tender' : `Coach ${index - 1}`
     const b = new Batch()
+    const trucks = bogies(b, index)
     const plate = scans && index < 2 ? new Platework() : undefined
     if (index === 0) locomotive(b, plate)
     else if (index === 1) tender(b, plate)
@@ -424,12 +436,19 @@ export function buildTrain(parent: THREE.Group, seed = 1225) {
       const other = index - end
       if (other < 0 || other >= CAR_OFFSETS.length) continue
       const gap = Math.abs(CAR_OFFSETS[other] - offset) - face - faces[Math.min(other, 2)]
-      coupling(b, end, face, gap)
+      buffers(b, end, face, gap)
     }
-    b.finish(group, metal, index === 0 ? 32 : 12)
+    const updateTrucks = b.finish(group, metal, index === 0 ? 32 : 12)
     parent.add(group)
-    return { group, offset }
+    return { group, offset, pin: face - pivotInset, trucks, updateTrucks }
   })
+  // A single telescoping drawbar runs between the two actual frame sockets.
+  // Two rigid half-couplers would interpenetrate on the inside of a bend.
+  const bars = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.16, 0.18), new THREE.MeshLambertMaterial({ color: graphite }), cars.length - 1)
+  bars.name = 'Drawbars'
+  bars.frustumCulled = false
+  parent.add(bars)
+  const front = new THREE.Vector3(), back = new THREE.Vector3(), bar = new THREE.Object3D()
   const engine = cars[0].group
   const animateGear = runningGear(engine, metal)
   const glass = fresnelLens()
@@ -442,11 +461,31 @@ export function buildTrain(parent: THREE.Group, seed = 1225) {
   }
   return { engine, update(t: number) {
     const d = locomotiveDistance(t)
-    for (const { group, offset } of cars) {
+    for (const [i, { group, offset, pin, trucks, updateTrucks }] of cars.entries()) {
       const { position, forward } = sampleTrack(d - offset)
       group.position.copy(position)
       group.rotation.y = -Math.atan2(forward.z, forward.x)
+      for (const { center, pivot } of trucks) {
+        const { position: p, forward: f } = sampleTrack(d - offset + center)
+        const dx = p.x - position.x, dz = p.z - position.z
+        const cos = f.dot(forward), sin = forward.x * f.z - forward.z * f.x
+        pivot.makeRotationY(-Math.atan2(sin, cos))
+        pivot.setPosition(dx * forward.x + dz * forward.z - center * cos, 0,
+          dz * forward.x - dx * forward.z - center * sin)
+      }
+      updateTrucks()
+      if (i > 0) {
+        front.copy(position).addScaledVector(forward, pin)
+        bar.position.copy(front).lerp(back, 0.5)
+        bar.position.y += 0.98
+        bar.rotation.y = -Math.atan2(back.z - front.z, back.x - front.x)
+        bar.scale.x = front.distanceTo(back)
+        bar.updateMatrix()
+        bars.setMatrixAt(i - 1, bar.matrix)
+      }
+      back.copy(position).addScaledVector(forward, -pin)
     }
+    bars.instanceMatrix.needsUpdate = true
     animateGear(d)
   } }
 }

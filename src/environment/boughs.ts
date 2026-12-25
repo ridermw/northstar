@@ -121,6 +121,29 @@ export function snowySpruce(rnd: Random, fine = true, snapped = 1, coarse = fals
     }
   }
 
+  // A deep cap over most of a near bough: one rounded crest, a few broad swells
+  // and a lip that sags between the twigs. Smooth normals keep it soft.
+  function cap(at: (u: number) => Vec, angle: number, from: number, to: number, wide: number, high: number, light: number, phase: number) {
+    const c = Math.cos(angle), s = Math.sin(angle), long = 8, across = 6
+    const start = xyz.length/3, p1 = phase*tau, p2 = phase*17.3, p3 = phase*41.7
+    for (let j=0; j<=long; j++) {
+      const t = j/long, spine = at(from+(to-from)*t)
+      const taper = Math.sqrt(Math.max(.012,1-Math.abs(2*t-1)**2.6))
+      const swell = 1+.17*Math.sin(t*7.5+p1)+.1*Math.sin(t*14+p2)
+      for (let k=0; k<=across; k++) {
+        const q = k/across*2-1, rim = Math.abs(q), lobe = Math.sin(t*10+(q<0 ? p2 : p3))
+        const w = wide*taper*(q*(1+.24*rim*lobe)+.13*Math.sin(t*6+p3))
+        const crest = Math.sqrt(Math.max(0,1-rim**2.4))
+        const y = spine[1]+taper*(high*swell*crest-wide*rim**2.2*(.62+.3*lobe))
+        color.copy(shade).lerp(snow,Math.min(1,.3+.78*crest*(.85+.15*swell)))
+        vertex([spine[0]-s*w,y,spine[2]+c*w],color,light,.82+.035*q+.05*phase,.1+.4*t+.4*phase)
+        if (!j || !k) continue
+        const n = start+j*(across+1)+k
+        indices.push(n-across-2,n-across-1,n,n-across-2,n,n-1)
+      }
+    }
+  }
+
   // A spray bends twice under its own load and folds down on both sides.
   // `dust` is the thin snow caught along the midrib, fading into bare needles.
   function frond(root: Vec, angle: number, length: number, width: number, drop: number, light: number, dust = 0, roll = (rnd()-.5)*.7) {
@@ -146,7 +169,7 @@ export function snowySpruce(rnd: Random, fine = true, snapped = 1, coarse = fals
     if (i<7) indices.push(base,base+1,base+2,base+2,base+1,base+3)
   }
 
-  const boughs = coarse ? 40 : 74
+  const boughs = coarse ? 40 : fine ? 58 : 74
   for (let i=0; i<boughs; i++) {
     // Crowd the crown, but leave dark windows between the lower whorls.
     const t = (i+.7*rnd())/boughs
@@ -180,6 +203,21 @@ export function snowySpruce(rnd: Random, fine = true, snapped = 1, coarse = fals
     if (rnd()<.1) continue
     // The load cracks across the limb into two or three pads. Dark needles show
     // in each break, and the outermost twigs stay bare.
+    if (fine) {
+      // Most boughs carry a single load. On others it has split and part has slid.
+      const phase = Math.abs(Math.sin(i*12.9898)*43758.5)%1, split = phase>.62 && t<.75
+      const wide = length*(.165+.085*phase), high = length*(.15+.06*Math.sin(i*4.1))
+      if (split) {
+        cap(at,angle,.08,.46,wide,high,light,phase)
+        cap(at,angle+.12,.54,.88,wide*.86,high*.85,light,1-phase)
+      } else cap(at,angle,.1,.86,wide,high*1.1,light,phase)
+      if (t<.72) for (const sign of [-1,1]) {
+        const root = at(.34+.2*phase), turn = angle+sign*(.75+.25*phase), reach = length*.46, drop = reach*(.55+.3*phase)
+        cap((u: number): Vec => [root[0]+Math.cos(turn)*reach*u,root[1]-drop*(.35*u+.65*u*u),root[2]+Math.sin(turn)*reach*u],
+          turn,.3,1,reach*.21,reach*.17,light*.95,(phase*7+sign*.3+1)%1)
+      }
+      continue
+    }
     const pads = t>.8 ? 1 : 2+Math.floor(rnd()*1.7)
     let from = .1+.1*rnd()
     const last = .84+.1*rnd()

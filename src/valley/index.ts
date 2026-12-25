@@ -2,8 +2,9 @@ import * as T from 'three'
 import type { Context, Part } from '../core/types'
 import { Batch } from '../railway/batch.ts'
 import { annexLots, chapel, hall, marketLots, randomStream, streetLamps, townLots } from '../town/layout.ts'
-import { heightAt } from '../environment/index.ts'
-import { bridgeDistance, channel, riverbank, shoreMesh, westHill } from './land.ts'
+import { heightAt, railDistance } from '../environment/index.ts'
+import { bridgeDistance, channel, riverbank, serviceLights, shoreMesh, westHill } from './land.ts'
+import { bridgeCross } from '../railway/route.ts'
 import { makePines, type Pine } from './pines.ts'
 import { elevation, harbor, waterside } from './harbor.ts'
 import { inletDistance } from '../coast.ts'
@@ -13,7 +14,7 @@ const snow = 0xe0ebfa, slate=0x253044, timber=0x482324
 export const huts = [
   [-55,223,1.1,.25],[-34,232,.83,-.12],[2,243,.84,.23],[14,252,.69,-.16],
   [153,255,.92,-.42],[123,205,.92,-.15],[134,219,.77,.35],
-  [90,321,.82,-.46],[-27,301,.71,.22],[3,302,.87,.5],
+  [77,317,.79,-.46],[-27,301,.71,.22],[3,302,.87,.5],
   [147,236,.89,-.45],[34,265,.7,-.19],
   [112.7,199.2,.72,-.48],[132,198,.84,-.22],[142.4,204,1.04,-1.11],
   [143.5,217,.8,-.23],[147.6,246,.69,-.22],[132,185,.79,-.33],
@@ -102,7 +103,7 @@ export function grove(seed:number) {
     const y=riverbank(x,z), bridge=bridgeDistance(x,z)
     if(y<-.45 || y<heightAt(x,z,seed)-.6 || bridge<6) continue
     if(x>99 && x<131 && z>169 && z<200) continue
-    if(z>253 && x>40 && x<143 && Math.abs(z-280-.24*x)<15) continue
+    if(z>253 && x>40 && x<143 && bridge<15) continue
     if(z<280&&x<0&&z>246&&Math.abs(z-257-.21*x)<3) continue
     if(huts.some(([hx,hz,size])=>Math.hypot(x-hx,z-hz)<7*size)) continue
     const density=Math.sin(.125*x+.44*Math.cos(z/5))+Math.cos(z/14+x/10)
@@ -111,12 +112,27 @@ export function grove(seed:number) {
       * (1-T.MathUtils.smoothstep(z,259,310))
     const h=Math.min(4+Math.pow(rng(),1.35)*17, (bridge<25?21:29)-y,
       28-headland*(21-2*Math.cos(.32*x+.17*z))-y)
-    if (h>4) trees.push({x,y,z,h})
+    if (h>4 && railDistance(x,z)>.37*h+3.6) trees.push({x,y,z,h})
   }
   const point=shelteredTrees(seed,huts)
-  return [...trees.filter(p=>!path.some(([x,z])=>Math.hypot(x-p.x,z-p.z)<4) &&
+  // Low stands follow the stepped bank. Cap the exposed crowns below the
+  // rail head and leave a gap around the tall fir on the brow of the spur.
+  const young:Pine[]=[]
+  for(let i=0;i<440;i++) {
+    const x=10+rng()*99,z=292+rng()*44,y=riverbank(x,z)
+    const distance=bridgeCross(x,z)
+    if(y<-.5 || distance<8 || distance>29 || Math.hypot(x-99,z-321)<3)continue
+    if(Math.abs(riverbank(x-.6,z+.45)-y)>1.72)continue
+    if(serviceLights.some(l=>Math.hypot(x-l.x,z-l.z)<4.2))continue
+    if(huts.some(([hx,hz,s])=>Math.hypot(x-hx,z-hz)<7.1*s))continue
+    if(trees.some(t=>Math.hypot(x-t.x,z-t.z)<3.3) || young.some(t=>Math.hypot(x-t.x,z-t.z)<3))continue
+    const h=Math.min(27.4-y,4+10*rng()**1.55)
+    if(h>3.4 && distance>.37*h+4.65)young.push({x,y,z,h})
+  }
+  return [...trees.filter(p=>!serviceLights.some(({x,z})=>Math.hypot(x-p.x,z-p.z)<2.4) &&
+    !path.some(([x,z])=>Math.hypot(x-p.x,z-p.z)<4) &&
     !(p.x>90 && p.x<129 && p.z>187 && p.z<220 && p.h>9) &&
-    !point.some(t=>Math.hypot(p.x-t.x,p.z-t.z)<3.2)),...point]
+    !point.some(t=>Math.hypot(p.x-t.x,p.z-t.z)<3.2)),...point,...young]
 }
 
 export function townPines(seed:number) {
@@ -146,7 +162,7 @@ export function createValley({scene,seed}: Context, low:boolean, bankTrees:Pine[
   // few seconds. Keep these treetops below the coaches on both approaches.
   for (const [x,z,top] of [[38,349,38],[44,352,45],[46,351,41],[51,352,40],[57,351,40],[61,349,38]]) {
     const y=Math.max(riverbank(x,z),heightAt(x,z,seed))
-    trees.push({x,y,z,h:top-y})
+    if(top-y>2)trees.push({x,y,z,h:top-y})
   }
   const houses=new Batch()
   const windows:number[]=[]

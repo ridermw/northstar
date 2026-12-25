@@ -5,7 +5,7 @@ import { buildEffects } from './effects.ts'
 import { buildTrain } from './train.ts'
 import { buildRailway } from './viaduct.ts'
 
-export { trainPose, sampleTrack, routeLength } from './route.ts'
+export { trainPose, sampleTrack, routeLength, bridgeCross, bridgeStation } from './route.ts'
 
 // The train, bridge geometry, exhaust and reduced-mode textures are original.
 // The high-detail stone scans come from the shared Poly Haven CC0 library.

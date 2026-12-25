@@ -1,4 +1,4 @@
-import type { PerspectiveCamera, Vector3 } from 'three'
+import { Quaternion, Vector3, type PerspectiveCamera } from 'three'
 import { locomotiveDistance, sampleTrack } from '../railway/route.ts'
 
 // Eye, point of interest (metres), vertical field of view (degrees), lens shift (mm).
@@ -68,6 +68,47 @@ function lens(camera: PerspectiveCamera, fov: number, shift = 0) {
   camera.updateProjectionMatrix()
 }
 
+const bridge = sampleTrack(0)
+const star = new Vector3(0, 79.7, 0)
+const up = new Vector3(0, 1, 0)
+
+// The marks frame the straight tangent at midspan. Swing the dolly with the
+// curved deck while keeping the same nose distance and both screen bearings.
+function trackBridge(camera: PerspectiveCamera, shot: number) {
+  const distance = locomotiveDistance(shot)
+  const { position: nose, forward } = sampleTrack(distance)
+  nose.addScaledVector(forward, 8)
+  nose.y += 2
+  const offset = bridge.position.clone().addScaledVector(bridge.forward, distance + 8)
+  offset.y += 2
+  offset.sub(camera.position)
+
+  // In the original view, the star can slide along its ray without moving
+  // on screen. Choose the far intersection where its distance from the
+  // tangent nose equals the real star-to-nose distance on the curved deck.
+  const ray = star.clone().sub(camera.position).normalize()
+  const goal = nose.clone().sub(star)
+  const along = ray.dot(offset)
+  const range = along + Math.sqrt(goal.lengthSq() - offset.lengthSq() + along * along)
+  const chord = offset.clone().addScaledVector(ray, -range)
+
+  // Match the chord's elevation about camera-right first, then its bearing
+  // about world-up. This leaves the horizon level without an iterative fit.
+  const right = new Vector3(1, 0, 0).applyQuaternion(camera.quaternion)
+  const depth = chord.z * right.x - chord.x * right.z
+  const pitch = Math.atan2(chord.y, depth) - Math.asin(goal.y / Math.hypot(chord.y, depth))
+  const rotation = new Quaternion().setFromAxisAngle(right, pitch)
+  chord.applyQuaternion(rotation)
+  const yaw = Math.atan2(goal.x * chord.z - goal.z * chord.x, goal.x * chord.x + goal.z * chord.z)
+  rotation.premultiply(new Quaternion().setFromAxisAngle(up, yaw))
+
+  const weight = 1 - ease((shot - 16) / 7)
+  camera.position.lerp(nose.sub(offset.applyQuaternion(rotation)), weight)
+  camera.quaternion.slerp(rotation.multiply(camera.quaternion), weight)
+  // Lift over the deck after the cab leaves, then rejoin the harbour marks.
+  camera.position.y += 1.24 * ease((shot - 16) / 2.65) * (1 - ease((shot - 18.65) / 4.35))
+}
+
 export function tour(camera: PerspectiveCamera, seconds: number) {
   const n = marks.length
   const phase = (seconds % (step * n)) / step
@@ -109,17 +150,24 @@ export function tour(camera: PerspectiveCamera, seconds: number) {
   // the same horizontal coverage as 9:16 as the engine passes the camera.
   const width = Math.min(1, camera.aspect * 16 / 9)
   const narrow = width < 1 ? 360 / Math.PI * Math.atan(Math.tan(fov * Math.PI / 360) / width) : fov
-  lens(camera, fov + back * (narrow - fov), sample('shift') * Math.min(1, camera.aspect))
+  const vertical = fov + back * (narrow - fov)
+  if (shot > 2 && shot < 23) trackBridge(camera, shot)
+  // Shift the phone crop by up to 8% of its width towards the cab rather
+  // than backing into the firs. Convert the fraction to lens shift in mm.
+  const cab = ease((1.11 - camera.aspect) / 0.52) * ease((shot - 12) / 4) * (1 - ease((shot - 17) / 5))
+  const shift = 0.08 * cab * camera.getFilmWidth() * 2 * camera.aspect * Math.tan(vertical * Math.PI / 360)
+  lens(camera, vertical, sample('shift') * Math.min(1, camera.aspect) - shift)
 }
 
 export function followTrain(camera: PerspectiveCamera, pose: { position: Vector3; forward: Vector3 }, seconds = 0) {
   const p = pose.position
-  // A chord spanning both sides of the engine eases the camera into the
-  // constant-radius bends without changing the locomotive's own tangent.
-  const distance = locomotiveDistance(seconds)
-  const f = sampleTrack(distance + 8).position.sub(sampleTrack(distance - 8).position).normalize()
-  // Drift from the headlamp towards the cab. Both swings close on the six-minute lap.
   const lap = (seconds % 360 + 360) % 360
+  const distance = locomotiveDistance(lap)
+  // Widen the heading chord through the southeast fillet without changing
+  // the locomotive's own tangent or moving the camera off its fixed path.
+  const arm = 8 + 4 * ease((distance - 147) / 35) * (1 - ease((distance - 225) / 42))
+  const f = sampleTrack(distance + arm).position.sub(sampleTrack(distance - arm).position).normalize()
+  // Drift from the headlamp towards the cab. Both swings close on the six-minute lap.
   const phase = lap * Math.PI / 180
   const lead = 15 - 3 * Math.sin(phase * 6)
   const side = 16 + 2 * Math.sin(phase * 9)

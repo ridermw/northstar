@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 
-type Instance = { matrix: THREE.Matrix4; color: number }
+type Instance = { matrix: THREE.Matrix4; color: number; pivot?: THREE.Matrix4 }
 
 // Dimensions are metres. The vehicle's +X axis points along the rails.
 export class Batch {
@@ -11,6 +11,14 @@ export class Batch {
   private readonly spheres: Instance[] = []
   private readonly hoops: Instance[] = []
   private readonly transform = new THREE.Object3D()
+  private pivot?: THREE.Matrix4
+
+  // Keep a moving subassembly in the same draw as the stationary hardware.
+  mount(pivot: THREE.Matrix4, build: () => void) {
+    this.pivot = pivot
+    build()
+    this.pivot = undefined
+  }
 
   box(color: number, x: number, y: number, z: number, w: number, h: number, d: number, yaw = 0, roll = 0, lit = false) {
     this.add(lit ? this.lights : this.boxes, color, x, y, z, w, h, d, 0, yaw, roll)
@@ -39,18 +47,32 @@ export class Batch {
     transform.scale.set(w, h, d)
     transform.rotation.set(rx, ry, rz)
     transform.updateMatrix()
-    list.push({ matrix: transform.matrix.clone(), color })
+    list.push({ matrix: transform.matrix.clone(), color, pivot: this.pivot })
   }
 
   finish(parent: THREE.Group, material: THREE.Material, radialSegments = 12) {
+    const updates: Array<() => void> = []
     function build(items: Instance[], makeGeometry: () => THREE.BufferGeometry, mat = material) {
       if (!items.length) return
       const mesh = new THREE.InstancedMesh(makeGeometry(), mat, items.length)
       const color = new THREE.Color()
-      items.forEach(({ matrix, color: hex }, i) => {
+      const moving: { index: number; rest: THREE.Matrix4; pivot: THREE.Matrix4 }[] = []
+      items.forEach(({ matrix, color: hex, pivot }, i) => {
         mesh.setMatrixAt(i, matrix)
         mesh.setColorAt(i, color.setHex(hex))
+        if (pivot) moving.push({ index: i, rest: matrix, pivot })
       })
+      if (moving.length) {
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+        mesh.computeBoundingSphere()
+        // Bogies move less than 0.3 m relative to the straight-track pose.
+        mesh.boundingSphere!.radius += 0.35
+        const local = new THREE.Matrix4()
+        updates.push(() => {
+          for (const part of moving) mesh.setMatrixAt(part.index, local.multiplyMatrices(part.pivot, part.rest))
+          mesh.instanceMatrix.needsUpdate = true
+        })
+      }
       parent.add(mesh)
     }
     build(this.boxes, () => new THREE.BoxGeometry())
@@ -61,5 +83,6 @@ export class Batch {
     build(this.spheres, () => new THREE.SphereGeometry(1, 7, 4))
     build(this.hoops, () => new THREE.TorusGeometry(1, 0.057, 4, 28))
     if (this.lights.length) build(this.lights, () => new THREE.BoxGeometry(), new THREE.MeshBasicMaterial())
+    return () => { for (const update of updates) update() }
   }
 }

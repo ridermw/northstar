@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Frustum, Matrix4, PerspectiveCamera, Scene, Vector3 } from 'three'
-import { heightAt, createEnvironment } from './index.ts'
+import { heightAt, createEnvironment, railDistance } from './index.ts'
+import { routeLength, sampleTrack } from '../railway/route.ts'
 import { inletDistance } from '../coast.ts'
 import { docks, elevation, landing, waterside } from '../valley/harbor.ts'
 import { fishRow } from '../valley/walk.ts'
@@ -225,4 +226,27 @@ test('water highlights stand under the piers, sheds and canal bridge that were b
   assert.equal(lights.filter(l => l.z < 90 && l.x > west && l.x < east).length, 4)
   for (const light of lights) assert.ok(light.y > 0 && light.y < 13)
   part.dispose()
+})
+
+test('no tree or branch reaches the surveyed track at either quality', () => {
+  // The lookup agrees with a direct search along the rails.
+  for (const [x, z] of [[0, 280], [103, 314], [120, 300], [230, 330], [-150, 250]]) {
+    let direct = 26
+    for (let s = 0; s < routeLength; s += .5) {
+      const p = sampleTrack(s).position
+      direct = Math.min(direct, Math.hypot(x - p.x, z - p.z))
+    }
+    assert.ok(Math.abs(railDistance(x, z) - direct) < .6, `${x}, ${z}`)
+  }
+  for (const quality of ['high', 'low']) {
+    const scene = new Scene(), matrix = new Matrix4()
+    const part = createEnvironment({ scene, seed: 1225, clock: { time: 0 } }, quality)
+    for (const stand of scene.children[0].children.filter(o => o.isInstancedMesh)) for (let i = 0; i < stand.count; i++) {
+      stand.getMatrixAt(i, matrix)
+      const e = matrix.elements, reach = .24 * Math.hypot(e[0], e[2])
+      const gap = railDistance(e[12], e[14])
+      assert.ok(gap >= 6 && gap > reach + 2, `${quality} ${stand.name} ${e[12].toFixed(1)}, ${e[14].toFixed(1)}: ${gap.toFixed(1)}`)
+    }
+    part.dispose()
+  }
 })

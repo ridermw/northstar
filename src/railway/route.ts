@@ -1,4 +1,5 @@
 import { Vector3 } from 'three'
+import { eastApproach } from './easement.ts'
 
 export const PERIOD = 360
 export const BRIDGE_HALF = 160 * Math.hypot(1, 0.24)
@@ -8,9 +9,10 @@ const RADIUS = 116
 const angle = Math.atan(0.24)
 const quarter = Math.PI / 2
 const start = new Vector3(0, RAIL_Y, 280)
+const approach = eastApproach(angle, start.z, RAIL_Y)
 
-// Round off the four corners of the trapezoid at constant radius. Distance
-// zero is mid-viaduct. The arcs are clockwise in the XZ plane.
+// The original trapezoid is the distance datum. The new approach replaces
+// its southeast corner up to the same station on the northbound tangent.
 const eastCut = RADIUS * Math.tan((quarter + angle) / 2)
 const westCut = RADIUS * Math.tan((quarter - angle) / 2)
 const east = 330, west = 340, north = 260
@@ -50,8 +52,19 @@ export const speed = length / PERIOD
 
 export function sampleTrack(distance: number) {
   const d = ((distance % length) + length) % length
+  if (d > approach.start && d < approach.end) return approach.sample(d)
   const segment = segments.find(s => d < s.endM)!
   return sampleSegment(segment, d - segment.startM)
+}
+
+/** Signed metres from the bridge centreline, positive toward the ridge. */
+export function bridgeCross(x: number, z: number) {
+  return approach.coordinate(x, z, true)
+}
+
+/** Signed arc distance in metres from mid-viaduct, increasing eastward. */
+export function bridgeStation(x: number, z: number) {
+  return approach.coordinate(x, z, false)
 }
 
 // Start with the middle of the 88 m consist at x=4. The nose is 8 m

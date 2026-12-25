@@ -1,9 +1,29 @@
 import * as T from 'three'
+import { bridgeCross, bridgeStation, sampleTrack } from '../railway/route.ts'
+import { inspectionLamps, piers } from '../railway/viaduct.ts'
 import {randomStream} from '../town/layout.ts'
 import type { Batch } from '../railway/batch.ts'
 import type { Pine } from './pines.ts'
 
 const smooth = T.MathUtils.smoothstep
+
+function pierDistance(along:number) {
+  let distance=Infinity
+  for(const s of piers)distance=Math.min(distance,Math.abs(s-along))
+  return distance
+}
+
+// The glass sits 3.12 m up each scaled post. Sink the foot in the snow.
+export const serviceLights = [
+  [-70,5.2,.61],[-47,-8.4,.78],[-19,-7.3,.58],[-15,6.2,.8],
+  [6,-9,.72],[14,5.6,1],[32,-5.7,.68],[44,7.1,.93],
+  [58,-7.5,.77],[68,5.3,1.15],[84,-10,.65],[92,6,.7],
+].map(([s,d,power])=>{
+  const {position:p,forward:f}=sampleTrack(s)
+  const x=p.x-d*f.z,z=p.z+d*f.x,scale=1.01+.12*power
+  const y=riverbank(x,z)-.08
+  return {x,y,z,scale,power}
+})
 
 // Retain every triangle that intersects the tide line, including the narrow
 // slivers through the fishing piers. The fjord surface is opaque at Y=-8.
@@ -25,6 +45,36 @@ export function channel(z: number) {
     - 43 * smooth(z, 304, 380)
 }
 
+// Gravel catches against the wide pier bases. A wave-cut spur reaches up to
+// the eastern shoulder before the channel turns underneath the railway.
+function footing(x:number,z:number,bank:number,rocks:number) {
+  if (z<224 || z>354 || x< -130 || x>196) return bank
+  const cross=bridgeCross(x,z), d=Math.abs(cross)
+  if(d>37)return bank
+  const along=bridgeStation(x,z)
+  let y=bank
+  if (bank>-8 && d<13) {
+    const pier=pierDistance(along)
+    const rim=Math.hypot(Math.max(0,pier-1.8),Math.max(0,d-2.9))
+    const apron=1-smooth(rim+.63*rocks,.3,6.45)
+    const load=.82+.21*Math.cos(1.82*x-.63*z)+.16*rocks
+    y+=apron*(2.52+1.3*load)*smooth(bank,-8,-.6)
+  }
+  if(along<76 || along>213)return y
+  const snow = .87*Math.sin(.37*x+z*.41)+.52*Math.sin(.78*x-z*.54)+rocks*.73
+  // Below the last dry pier a low shelf sweeps out to the channel. Its
+  // exposed edge stays below the springing of the arch and the lamp bracket.
+  if(along<129) {
+    const inland=smooth(channel(z)-x+.46*snow,5,19)
+    const shelf=smooth(along+.58*snow,90,103)*smooth(cross,-8,6)*(1-smooth(cross,12,32))
+    const drift=(.66*rocks+.58*snow)*smooth(cross,1,7)
+    return Math.max(y,-12+inland*(12*smooth(shelf,0,.42)+shelf*(8.25+drift)))
+  }
+  const shoulder = (1-smooth(d+.46*snow,4,29))*smooth(along,129,163)*(1-smooth(along,171,201))
+  const top = 25.1 + smooth(d,2.9,8.7)*(3.1+snow) + .71*rocks
+  return Math.max(y,Math.min(28.9,-12+shoulder*(top+12)))
+}
+
 export function riverbank(x: number, z: number) {
   const u = x - channel(z)
   const left = u < 0
@@ -37,7 +87,7 @@ export function riverbank(x: number, z: number) {
   const edge = headland + rocks * 1.5
   const side = left ? 12-2.9*smooth(x,0,40) : 18
   const valley = Math.cos(.055 * x) * Math.sin(.041 * z) + .54 * Math.cos(.18 * x - .07 * z)
-  const variation = Math.min(1, Math.abs(z - 280 - .24 * x) / 19)
+  const variation = z<232 || z>355 ? 1 : Math.min(1,bridgeDistance(x,z)/19)
   const ledge = left ? 0 : 5.8 * smooth(z, 196, 222) * (1 - smooth(z, 258, 282))
   const top = 1 + (side - 8) * variation + (valley * 3.4 + rocks * .46) * (.3 + variation * .7) - ledge
   const falloff = left ? 11 : 9 + 3.6 * Math.sin(x / 17 + z / 19)
@@ -45,7 +95,7 @@ export function riverbank(x: number, z: number) {
   // Keep a solid rock shelf beneath all four corners of the promontory chapel.
   const apron = Math.hypot(Math.max(0,Math.abs(x-114)-11), Math.max(0,Math.abs(z-185)-7.5))
   const shelf = 15.5 - 28*smooth(apron,1,14+rocks*2)
-  const bank = Math.min(16.5, Math.max(h,shelf))
+  const bank = footing(x,z,Math.min(16.5,Math.max(h,shelf)),rocks)
   if (left || z>275 || x>160 || bank < -9 || bank>14) return bank
   // Scour follows bedding planes on the eastern point. The remaining ledges
   // are wide enough to hold snow, with steeper risers between the beds.
@@ -58,7 +108,7 @@ export function riverbank(x: number, z: number) {
 }
 
 export function bridgeDistance(x: number, z: number) {
-  return Math.abs(z - 280 - .24 * x) / Math.hypot(1, .24)
+  return Math.abs(bridgeCross(x,z))
 }
 
 export function shoreMesh(seed: number) {
@@ -67,16 +117,43 @@ export function shoreMesh(seed: number) {
   const pos = mesh.getAttribute('position')
   const colors = new Float32Array(pos.count * 3)
   const c = new T.Color(), rock = new T.Color(0x4d4c59)
+  const lamps=serviceLights.map(l=>({...l,y:l.y+3.12*l.scale}))
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i)
     const y = riverbank(x, z)
     pos.setY(i, y)
     const wall = Math.hypot(y - riverbank(x+.9,z),y - riverbank(x,z+.9))
     const shadow = smooth(x,70,104)*(1-smooth(z,250,285))
-    const light = .32 + smooth(bridgeDistance(x,z), 2, 15) * (.45-.19*shadow)
+    const cross=bridgeCross(x,z), distance = Math.abs(cross)
+    const light = .29 + smooth(distance, 2, 15) * (.48-.19*shadow)
     const cleft = Math.sin(x*.93+z*.27)+Math.sin(z*.42-x*.52)+.5*Math.cos(x*1.6)
     c.setHex(0xe5edff).lerp(rock, smooth(wall+random()*.6,.61,1.46))
     c.multiplyScalar(light*(.74 + random()*.19 + .1*Math.cos(.37*x+.23*z)+cleft*.084))
+    if(distance<24 && y>-8) {
+      const along=bridgeStation(x,z)
+      const dark=pierDistance(along)
+      const joint=Math.hypot(Math.max(0,dark-2.3),Math.max(0,distance-3.5))
+      c.multiplyScalar(.49+.51*smooth(joint,0,3.65))
+      let warm=0
+      for(const lamp of lamps) {
+        const dx=x-lamp.x, dz=z-lamp.z, r2=dx*dx+dz*dz
+        if(r2>144)continue
+        const dy=lamp.y-y
+        const facing=smooth(dy,-.5,2)
+        warm+=facing*lamp.power*(1-smooth(r2,35,144))/(1+.079*r2+.046*(dy-3)**2)
+      }
+      for(const source of inspectionLamps) {
+        const dx=along-source.station
+        if(Math.abs(dx)<19 && y<source.y) {
+          warm+=.006*source.power*Math.exp(-(dx*dx)/48-((cross-source.cross)**2)/31)
+        }
+      }
+      warm*=smooth(y,-7,-1)*(.87+.1*cleft)*(1-.73*smooth(wall,.42,1.8))
+      c.multiplyScalar(1-.25*smooth(warm,0,.43))
+      c.r+=warm*1.7
+      c.g+=warm*.46
+      c.b+=warm*.033
+    }
     c.toArray(colors,i*3)
   }
   mesh.setAttribute('color',new T.BufferAttribute(colors,3))

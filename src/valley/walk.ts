@@ -1,7 +1,7 @@
 import { Color } from 'three'
 import type { Batch } from '../railway/batch.ts'
 import { randomStream } from '../town/layout.ts'
-import { riverbank } from './land.ts'
+import { riverbank, serviceLights } from './land.ts'
 import type { Pine } from './pines.ts'
 
 // The bell path follows the lip of the promontory, crossing two narrow
@@ -139,6 +139,11 @@ function fishLanding(b:Batch,lights:number[],plot:number[],index:number) {
 }
 
 export function winterWalk(b: Batch,lights:number[]) {
+  for(const {x,y,z,scale} of serviceLights) {
+    lantern(b,lights,x,y,z,scale)
+    b.oval(0xd39962,x,y+.04,z,.82,.28,.74)
+    b.oval(0x60473c,x,y+.2,z,.41,.31,.39)
+  }
   for (const [i,lot] of fishRow.entries())fishLanding(b,lights,lot,i)
   boardwalk(b,lights,path,2.36,2)
   boardwalk(b,lights,stepsToPier,2.06,2)

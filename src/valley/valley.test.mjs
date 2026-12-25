@@ -6,14 +6,74 @@ import { canal, inletDistance, portDistance } from '../coast.ts'
 import { buildCanal } from './canal.ts'
 import { createEnvironment, heightAt } from '../environment/index.ts'
 import { followTrain, tour } from '../director/tour.ts'
-import { BRIDGE_HALF, routeLength, trainPose } from '../railway/route.ts'
-import { bridgeDistance, channel, riverbank, westHill } from './land.ts'
+import { BRIDGE_HALF, routeLength, sampleTrack, trainPose } from '../railway/route.ts'
+import { inspectionLamps, piers } from '../railway/viaduct.ts'
+import { bridgeDistance, channel, riverbank, serviceLights, shoreMesh, westHill } from './land.ts'
 import { docks, elevation, landing, waterside } from './harbor.ts'
 import { grove, huts, townPines } from './index.ts'
 import { fishRow, path, stepsToPier, shelteredTrees } from './walk.ts'
 import { streetLamps, townLots } from '../town/layout.ts'
 
 const seed = 1225
+
+test('the curved crossing stays clear of the slope, tree crowns and service lamps', () => {
+  const bankTrees=[]
+  const bank=createEmbankment({scene:new Scene(),seed},bankTrees)
+  const trees=[...grove(seed),...bankTrees]
+  const crowns=trees.filter(tree=>tree.y+tree.h>=27)
+  for (let s=-BRIDGE_HALF;s<routeLength-BRIDGE_HALF;s+=.2) {
+    const {position:p,forward:f}=sampleTrack(s)
+    if(s<BRIDGE_HALF)for(const d of [-3.5,-2,0,2,3.5]) {
+      const x=p.x-d*f.z,z=p.z+d*f.x
+      assert.ok(riverbank(x,z)<28.45,`snow crosses the deck at ${s}m`)
+      assert.ok(Math.abs(bridgeDistance(x,z)-Math.abs(d))<.0001)
+    }
+    for(const tree of crowns) {
+      if(Math.abs(tree.x-p.x)>20 || Math.abs(tree.z-p.z)>20)continue
+      const clearance=Math.hypot(tree.x-p.x,tree.z-p.z)-.37*tree.h
+      assert.ok(clearance>3.5,`crown too close at ${tree.x},${tree.z}`)
+    }
+  }
+  for(const {x,y,z} of serviceLights){
+    assert.ok(bridgeDistance(x,z)>4.9 && riverbank(x,z)>-1)
+    assert.ok(y<riverbank(x,z) && y+.18>riverbank(x,z))
+    assert.ok(trees.every(t=>Math.hypot(x-t.x,z-t.z)>=2.4))
+  }
+  bank.dispose()
+})
+
+test('the abutment supports the fir and the dry pier bases without burying the inspection lights', () => {
+  for(const s of piers) {
+    if(s< -124 || s>102)continue
+    const {x,z}=sampleTrack(s).position
+    assert.ok(riverbank(x,z)>3, `missing footing at ${s} m`)
+  }
+  const height=30-riverbank(99,321)
+  assert.ok(height>19 && height<27,`exposed fir height: ${height}`)
+  for(let x=81;x<116;x+=.5)for(let z=303;z<337;z+=.5) {
+    assert.ok(riverbank(x,z)<11,`snow blocks an eastern vault at ${x},${z}`)
+  }
+  for(const {x,y,z} of inspectionLamps)assert.ok(y>riverbank(x,z)+3)
+  for(let z=300;z<=343;z+=.25) for(const dx of [-4,0,4]) {
+    assert.ok(riverbank(channel(z)+dx,z)<-8,`dry channel at ${z}`)
+  }
+})
+
+test('reflected light on the ravine snow falls off away from the lamp posts', () => {
+  const ground=shoreMesh(seed), {position:p,color:c}=ground.geometry.attributes
+  const pools=[],gaps=[]
+  for(let i=0;i<p.count;i++) {
+    const x=p.getX(i),z=p.getZ(i)
+    if(x<0||x>80||z<260||z>325||p.getY(i)<-.5)continue
+    const nearest=Math.min(...serviceLights.map(l=>Math.hypot(x-l.x,z-l.z)))
+    if(nearest<1.5)pools.push(c.getX(i)-c.getZ(i))
+    if(nearest>12)gaps.push(c.getX(i)-c.getZ(i))
+  }
+  const mean=v=>v.reduce((s,n)=>s+n,0)/v.length
+  assert.ok(pools.length>10 && mean(pools)>.45)
+  assert.ok(gaps.length>80 && mean(gaps)<0)
+  ground.geometry.dispose();ground.material.dispose()
+})
 
 test('the old harbour has a navigable centre arch and open water through the quay', () => {
   const lamps=[],posts=[],blocks=[]

@@ -4,7 +4,7 @@ import { Batch } from './batch.ts'
 import { BRIDGE_HALF, RAIL_Y, routeLength, sampleTrack } from './route.ts'
 
 // Open the longer spans over the water; shorter ones approach the banks.
-const piers = [-BRIDGE_HALF, -145, -124, -102, -78, -53, -27, 0, 27, 53, 78, 102, 124, 145, BRIDGE_HALF]
+export const piers = [-BRIDGE_HALF, -145, -124, -102, -78, -53, -27, 0, 27, 53, 78, 102, 124, 145, BRIDGE_HALF] as const
 const spans = piers.slice(1).map((end, i) => {
   const half = (end - piers[i]) / 2
   return { half, center: end - half, radius: half - 2.1 }
@@ -21,7 +21,6 @@ function masonryGeometry(positions: number[], colors: number[], uvs: number[], i
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
   geometry.setIndex(indices)
-  geometry.computeVertexNormals()
   return geometry
 }
 
@@ -66,22 +65,33 @@ function granite(seed: number) {
 
 // The four inspection lights sit on the rising shoulders. The recess varies
 // by bay, so reflected light grazes the uneven masonry at different angles.
-const inspectionLights = new Map([
-  [4, { height: 19.8, recess: 1.15, power: 24 }],
-  [6, { height: 21.6, recess: 1.72, power: 38 }],
-  [8, { height: 21.8, recess: 1.35, power: 53 }],
-  [11, { height: 20.3, recess: 1.87, power: 32 }],
-])
+function inspectionLamp(bay: number, height: number, recess: number, power: number) {
+  const { center, radius } = spans[bay]
+  const station = center - radius * Math.sqrt(1 - ((height - spring) / rise) ** 2) + 0.95
+  const cross = depth - recess
+  const { position, forward } = sampleTrack(station)
+  return { bay, power, station, cross, x: position.x - cross * forward.z, y: height, z: position.z + cross * forward.x } as const
+}
+
+// The ground and masonry share the same four lamp sockets. Power is a
+// relative intensity, not lumens. Coordinates here are in world metres.
+export const inspectionLamps = [
+  inspectionLamp(4, 19.8, 1.15, 24),
+  inspectionLamp(6, 21.6, 1.72, 38),
+  inspectionLamp(8, 21.8, 1.35, 53),
+  inspectionLamp(11, 20.3, 1.87, 32),
+] as const
+const inspectionLights = new Map(inspectionLamps.map(lamp => [lamp.bay, lamp]))
 
 function vaults(b: Batch) {
   const positions: number[] = [], colors: number[] = [], uvs: number[] = [], indices: number[] = []
   const slices = 8
   spans.forEach(({ center, radius }, bay) => {
     const lamp = inspectionLights.get(bay)
-    const lampY = lamp?.height ?? spring, lampZ = depth - (lamp?.recess ?? 0)
-    const lampX = -radius * Math.sqrt(1 - ((lampY - spring) / rise) ** 2)
+    const lampY = lamp?.y ?? spring, lampZ = lamp?.cross ?? 0
+    const lampX = lamp ? lamp.station - center : 0
     if (lamp) {
-      const x = center + lampX + 0.95
+      const x = lamp.station
       b.box(0x232737, x - 0.52, lampY + 0.49, lampZ, 1.24, 0.12, 0.12)
       b.box(0x343547, x, lampY + 0.37, lampZ, 0.55, 0.18, 0.55)
       b.box(0xffc781, x, lampY, lampZ, 0.37, 0.6, 0.37, 0, 0, true)
@@ -104,18 +114,22 @@ function vaults(b: Batch) {
         uvs.push(z / 3.2 + bay * 0.37, length / 4.8)
         const d2 = (x - lampX) ** 2 + (y - lampY) ** 2 + (z - lampZ) ** 2
         const distance = Math.sqrt(d2)
-        const throwLight = lamp ? lamp.power / (1 + d2 * 0.29) : 0
+        const throwLight = lamp ? lamp.power / (1 + d2 * 0.15) : 0
         const course = 0.94 + 0.13 * Math.sin(2.9 * length + bay) + 0.08 * Math.cos(z * 4.6 + length)
         // The snow on the springing ledge reflects the lamplight upward. A
         // broken lip leaves cool gaps even directly beneath an inspection lamp.
         const snow = Math.exp(-((y - spring) ** 2) / 8 - ((z - lampZ) ** 2) / 4)
-        const bounce = snow * (2.6 + 0.82 * Math.sin(3 * z + bay))
-        const wash = throwLight * (course + bounce) * (1 - THREE.MathUtils.smoothstep(distance, 5, 7.25))
+        const bounce = snow * (1.9 + 0.57 * Math.sin(3 * z + bay))
+        const ceiling = THREE.MathUtils.smoothstep(y, lampY, lampY + 3)
+        const wash = throwLight * (course + bounce + 0.48 * ceiling) * (1 - THREE.MathUtils.smoothstep(distance, 5.7, 7.75))
+        // Roll off the hottest granite directly behind the glass. The coarse
+        // fallback courses otherwise lose their joints in the lamp core.
+        const amber = wash / (1 + (wash / 83) ** 2)
         const wet = 1 - 0.42 * Math.exp(-((y - 5.6) ** 2) / 5)
         const sky = (0.56 + 0.91 * (z / depth) ** 2) * (0.8 + 0.13 * Math.sin(x + bay)) * wet
         const twilight = 0.25 + 0.75 * Math.abs(Math.cos(bay * 2.3 + 0.3))
         const rim = twilight * Math.max(0, z / depth) ** 3 * (1.23 + 0.37 * Math.cos(length * 1.3))
-        colors.push(sky + wash + rim, sky * 1.12 + 0.29 * wash + rim, sky * 1.55 + 0.045 * wash + 1.34 * rim)
+        colors.push(sky + 1.42 * amber + rim, sky * 1.12 + 0.39 * amber + rim, sky * 1.55 + 0.061 * amber + 1.34 * rim)
         if (row && j) indices.push(i - slices - 2, i - slices - 1, i, i, i - 1, i - slices - 2)
       }
     })
@@ -127,7 +141,21 @@ function vaults(b: Batch) {
 // silhouette when seen from the lake.
 function arch(random: () => number, ledges: SnowLedge[]) {
   const positions: number[] = [], colors: number[] = [], uvs: number[] = [], indices: number[] = []
-  function quad(a: Point, b: Point, c: Point, d: Point, shade: number, surface: 'wall' | 'edge' | 'block' = 'wall', spill = 0) {
+  // Light returning from the shelf reaches the outside of its own pier.
+  // The wall above the shoulder and the far face stay in shadow.
+  function reflectedLight([station, height, cross]: Point) {
+    if (cross < 0 || height > 27) return 0
+    for (const lamp of inspectionLamps) {
+      const dx = station - piers[lamp.bay] - 1.48
+      if (Math.abs(dx) > 7) continue
+      const dy = height - spring
+      const falloff = Math.exp(-(dx * dx / 12 + dy * dy / 52))
+      const shelf = 0.42 + 0.58 * THREE.MathUtils.smoothstep(height, 5, 12)
+      return lamp.power * 0.46 * falloff * shelf
+    }
+    return 0
+  }
+  function quad(a: Point, b: Point, c: Point, d: Point, shade: number, surface: 'wall' | 'edge' | 'block' | 'bevel' = 'wall', spill = 0) {
     const i = positions.length / 3
     // Cut wedges from the uninterrupted faces of the largest blocks.
     const pale = random() > 0.5
@@ -138,15 +166,17 @@ function arch(random: () => number, ledges: SnowLedge[]) {
       const damp = 0.32 * Math.max(0, streak) + 0.31 * Math.exp(-((p[1] - 4) ** 2) / 9)
       const value = shade * (1.08 - damp)
       const ochre = surface === 'block' && pale ? 0.42 : 0.11
-      colors.push(value * (1 + ochre) + spill, value * 1.13 + 0.33 * spill, value * (1.35 + damp * 0.44 - 0.45 * ochre) + 0.05 * spill)
-      if (surface === 'block') uvs.push(u + (p === a || p === d ? 0 : 0.114), v + (p === a || p === b ? 0 : 0.078))
+      const reflected = surface === 'bevel' ? 0 : reflectedLight(p) * (0.93 - 0.48 * damp)
+      const light = spill + reflected
+      colors.push(value * (1 + ochre) + light, value * 1.13 + 0.29 * light, value * (1.35 + damp * 0.44 - 0.45 * ochre) + 0.045 * light)
+      if (surface === 'block' || surface === 'bevel') uvs.push(u + (p === a || p === d ? 0 : 0.114), v + (p === a || p === b ? 0 : 0.078))
       else if (surface === 'edge') uvs.push(p[2] / 4.2, (p[1] + Math.abs(p[0])) / 4.2)
       else uvs.push(p[0] / 4.2, p[1] / 4.2)
     }
     indices.push(i, i + 1, i + 2, i, i + 2, i + 3)
   }
   for (const [bay, { center, radius, half }] of spans.entries()) {
-    // Recessed courses under the coping interrupt the long, straight deck.
+    // Recessed courses under the coping interrupt the continuous deck.
     for (const sign of [-1, 1]) {
       const z = sign * 3.071
       const count = Math.ceil(half * 1.54)
@@ -179,13 +209,13 @@ function arch(random: () => number, ledges: SnowLedge[]) {
         }
         const lamp = inspectionLights.get(bay)
         const shoulder = Math.max(0, -Math.cos((a + b) / 2))
-        const spill = lamp && sign > 0 ? lamp.power * 0.19 * shoulder ** 4 * (0.85 + 0.35 * chip) : 0
+        const spill = lamp && sign > 0 ? lamp.power * 0.38 * shoulder ** 3 * (0.85 + 0.35 * chip) : 0
         quad(stone(a, 0, z), stone(a, 0, face), stone(b, 0, face), stone(b, 0, z), 0.84, 'block', spill)
         quad(stone(a, size, z), stone(a, size, face), stone(b, size, face), stone(b, size, z), 1.25, 'edge')
         const rim = face + sign * 0.054
         const moon = (1 - chip ** 2) * Math.max(0, Math.cos(a - 0.52))
         quad(stone(start, nick, rim), stone(start, 0.18, rim), stone(end, 0.18, rim), stone(end, 0.03, rim),
-          1.45 + 3.8 * moon, 'block', 0.56 * spill)
+          1.45 + 4.4 * moon, 'block', 0.47 * spill)
         // Powder rests on the upper shoulders, not on the vertical jambs.
         const frost = Math.sin((a + b) / 2) ** 3 * (0.18 + 0.82 * random())
         if (frost > 0.21) ledges.push({ left: stone(start, size, rim), right: stone(end, size, rim), side: sign, frost })
@@ -200,9 +230,7 @@ function arch(random: () => number, ledges: SnowLedge[]) {
         for (let j = 1; j < levels.length; j++) {
           const y = levels[j - 1], top = levels[j]
           const shade = top === 15.4 || top === 28.53 ? 0.55 : 1
-          const lamp = inspectionLights.get(bay)
-          const reflected = side < 0 && z > 0 && lamp ? lamp.power * 0.043 * Math.exp(-((y - 15) ** 2) / 10) : 0
-          quad([x, y, z], [edge, y, z], [edge, top, z], [x, top, z], shade, 'wall', reflected)
+          quad([x, y, z], [edge, y, z], [edge, top, z], [x, top, z], shade)
         }
       }
       const foot = center + (half - 2.67) * side
@@ -222,7 +250,8 @@ function arch(random: () => number, ledges: SnowLedge[]) {
     quad(face[0], face[1], face[2], face[3], shade, 'block', spill)
     for (let i = 0; i < 4; i++) {
       const next = (i + 1) % 4
-      quad(base[i], base[next], face[next], face[i], i === 2 ? shade : 0.68, 'block')
+      // Leave a blue bevel on the upward returns and a dark lower edge.
+      quad(base[i], base[next], face[next], face[i], i === 2 ? 1.38 * shade : 0.68, 'bevel')
     }
   }
   for (const [bay, x] of piers.entries()) {
@@ -230,8 +259,7 @@ function arch(random: () => number, ledges: SnowLedge[]) {
       const lamp = inspectionLights.get(bay)
       for (let i = 0; i < 9; i++) {
         const y = 16.96 + i * 1.12
-        const bounce = lamp && side > 0 ? lamp.power * 0.062 * Math.exp(-((y - spring) ** 2) / 10) : 0
-        quoin(x, y, side, 0.79, 1.07, 3.21, 3.13, 1.06 + 0.48 * random(), bounce)
+        quoin(x, y, side, 0.79, 1.07, 3.21, 3.13, 1.06 + 0.48 * random())
       }
       for (const edge of [-1, 1]) {
         for (let i = 0; i < 12; i++) {
@@ -302,7 +330,6 @@ function snowMantle(bridge: THREE.Group, random: () => number, ledges: SnowLedge
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3))
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
   geometry.setIndex(indices)
-  geometry.computeVertexNormals()
   const mantle = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }))
   mantle.name = 'Viaduct snow and icicles'
   bridge.add(mantle)
@@ -338,10 +365,48 @@ function masonry(scans: Surface | undefined, fallback: () => THREE.Texture, shel
   })
 }
 
+// The survey drawing uses (station, elevation, cross). Sweep the continuous
+// courses along the centreline. Individual fittings retain their rigid shapes.
+function layOutBridge(bridge: THREE.Group) {
+  const local = new THREE.Vector3(), matrix = new THREE.Matrix4(), yaw = new THREE.Matrix4()
+  // Multiple vertices share the same section, e.g. all seven samples of a
+  // snow lip. Reuse that frame rather than reintegrating the spiral per point.
+  const sections = new Map<number, ReturnType<typeof sampleTrack>>()
+  function frame(station: number) {
+    let pose = sections.get(station)
+    if (!pose) {
+      pose = sampleTrack(station)
+      sections.set(station, pose)
+    }
+    return pose
+  }
+  for (const mesh of bridge.children) {
+    if (mesh instanceof THREE.InstancedMesh) {
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, matrix)
+        local.setFromMatrixPosition(matrix)
+        const { position: p, forward: f } = frame(local.x)
+        matrix.premultiply(yaw.makeRotationY(-Math.atan2(f.z, f.x)))
+        matrix.setPosition(p.x - f.z * local.z, local.y, p.z + f.x * local.z)
+        mesh.setMatrixAt(i, matrix)
+      }
+      mesh.instanceMatrix.needsUpdate = true
+      mesh.computeBoundingSphere()
+    } else if (mesh instanceof THREE.Mesh) {
+      const points = mesh.geometry.getAttribute('position')
+      for (let i = 0; i < points.count; i++) {
+        local.fromBufferAttribute(points, i)
+        const { position: p, forward: f } = frame(local.x)
+        points.setXYZ(i, p.x - f.z * local.z, local.y, p.z + f.x * local.z)
+      }
+      mesh.geometry.computeVertexNormals()
+    }
+  }
+}
+
 function crossing(parent: THREE.Group, stone: THREE.Material, seed: number, random: () => number, surfaces: ViaductSurfaces) {
   const bridge = new THREE.Group()
-  bridge.position.z = 280
-  bridge.rotation.y = -Math.atan(0.24)
+  bridge.name = 'Viaduct'
   parent.add(bridge)
   let map: THREE.DataTexture | undefined
   const fallback = () => map ??= granite(seed)
@@ -376,13 +441,20 @@ function crossing(parent: THREE.Group, stone: THREE.Material, seed: number, rand
       b.oval(snow, x, 29.91, side * 2.98, 0.77, 0.35, 0.61)
     }
   }
-  b.box(cutStone, 0, 28.82, 0, l, 0.8, 6.1)
-  b.box(coping, 0, 28.48, 0, l, 0.3, 6.42)
-  b.box(0x848998, 0, 28.67, 0, l, 0.083, 6.47)
-  b.box(snow, 0, 29.38, 0, l, 0.38, 5.87)
-  b.box(0x443e42, 0, 29.55, 0, l, 0.16, 3.14)
+  // Only the east end needs short sections. The overlap covers the outer
+  // edge of the widest course on the tightest curve (3.24 / 124 per metre).
+  function course(start: number, end: number) {
+    const x = (start + end) / 2, w = end - start + 0.064
+    b.box(cutStone, x, 28.82, 0, w, 0.8, 6.1)
+    b.box(coping, x, 28.48, 0, w, 0.3, 6.42)
+    b.box(0x848998, x, 28.67, 0, w, 0.083, 6.47)
+    b.box(snow, x, 29.38, 0, w, 0.38, 5.87)
+    b.box(0x443e42, x, 29.55, 0, w, 0.16, 3.14)
+    for (const side of [-1, 1]) b.box(coping, x, 29.45, side * 2.88, w, 0.58, 0.54)
+  }
+  course(-BRIDGE_HALF, 53)
+  for (let x = 53; x < BRIDGE_HALF; x += 2) course(x, Math.min(x + 2, BRIDGE_HALF))
   for (const side of [-1, 1]) {
-    b.box(coping, 0, 29.45, side * 2.88, l, 0.58, 0.54)
     const count = Math.round(l / 1.32)
     for (let i = 0; i < count; i++) {
       const x = (i + 0.5) * l / count - BRIDGE_HALF
@@ -393,6 +465,7 @@ function crossing(parent: THREE.Group, stone: THREE.Material, seed: number, rand
   }
   snowMantle(bridge, random, ledges)
   b.finish(bridge, stone)
+  layOutBridge(bridge)
 }
 
 export function buildRailway(parent: THREE.Group, seed: number, surfaces: ViaductSurfaces = {}) {

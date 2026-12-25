@@ -35,5 +35,14 @@ export function scatterOutcrops(seed:number) {
     if (x < 90) continue
     rock[1] = Math.min(y, deckLimit(x,z,Math.hypot(.85*w,.73*d))-.22-.71*h)
   }
+  // Broken faces on the spur below the curved deck. Follow the exposed
+  // edge of each bed instead of covering the crowns of the spruce stands.
+  for(let z=319;z<336;z+=2.8) for(let x=84;x<110;x+=3.2) {
+    const y=riverbank(x,z)
+    if(y< -6 || y>5 || Math.abs(y-riverbank(x+1.7,z+.81))<1.12)continue
+    const w=2.32+random()*1.91
+    if(bridgeDistance(x,z)<5+w)continue
+    rocks.push([x,y-1.32,z,random()*6.28,w,2.81+random()*1.61,w*.91])
+  }
   return rocks
 }

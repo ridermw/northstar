@@ -3,19 +3,50 @@ import test from 'node:test'
 import { PerspectiveCamera, Scene, Vector3 } from 'three'
 import { createRailway } from './index.ts'
 import { lamps, STACK_X, STACK_Y } from './train.ts'
-import { BRIDGE_HALF, CAR_OFFSETS, PERIOD, locomotiveDistance, routeLength, sampleTrack, speed, trainPose } from './route.ts'
+import { BRIDGE_HALF, CAR_OFFSETS, PERIOD, bridgeCross, bridgeStation, locomotiveDistance, routeLength, sampleTrack, speed, trainPose } from './route.ts'
 
 test('the full consist starts centered on the level viaduct and fits for twelve seconds', () => {
   const center = sampleTrack(locomotiveDistance(0) - 36)
   assert.ok(center.position.distanceTo(new Vector3(4, 30, 280.96)) < 1e-9)
   assert.ok(locomotiveDistance(0) - 80 > -BRIDGE_HALF)
   assert.ok(locomotiveDistance(12) + 8 < BRIDGE_HALF)
-  assert.ok(speed >= 5 && speed <= 7)
-  for (let x = -160; x <= 160; x += 5) {
-    const { position, forward } = sampleTrack(x * Math.hypot(1, 0.24))
+  assert.equal(routeLength, 2224.2992386111987)
+  assert.equal(speed, routeLength / PERIOD)
+  for (let d = 53; d >= -BRIDGE_HALF; d -= 0.25) {
+    const x = d / Math.hypot(1, 0.24)
+    const { position, forward } = sampleTrack(d)
     assert.ok(position.distanceTo(new Vector3(x, 30, 280 + x * 0.24)) < 1e-9)
-    assert.ok(forward.x > 0.97)
+    assert.ok(forward.distanceTo(new Vector3(1, 0, 0.24).normalize()) < 1e-12)
   }
+  assert.ok(trainPose(180).position.distanceTo(new Vector3(1.7876464684486564, 30, -260)) < 1e-9)
+  assert.ok(trainPose(180).forward.distanceTo(new Vector3(-1, 0, 0)) < 1e-12)
+})
+
+test('station and signed cross recover both banks, every pier and the full width of the curved deck', () => {
+  for (const d of [-BRIDGE_HALF, -145, 0, 27, 53, 78, 102, 124, 145, BRIDGE_HALF, 177]) {
+    const { position, forward } = sampleTrack(d)
+    for (let cross = -16; cross <= 16; cross += 0.25) {
+      const x = position.x - forward.z * cross, z = position.z + forward.x * cross
+      assert.ok(Math.abs(bridgeStation(x, z) - d) < 1e-7)
+      assert.ok(Math.abs(bridgeCross(x, z) - cross) < 1e-7)
+    }
+  }
+  const crest = sampleTrack(132).position
+  assert.ok((crest.z - 280 - 0.24 * crest.x) / Math.hypot(1, 0.24) > 9)
+})
+
+test('the eastern spirals join without curvature steps, preserving the surveyed northbound line', () => {
+  const ds = 0.02
+  let previous = 0
+  for (let i = 0; i <= 370 / ds; i++) {
+    const station = 52 + i * ds
+    const a = sampleTrack(station), b = sampleTrack(station + ds)
+    const curvature = (a.forward.x * b.forward.z - a.forward.z * b.forward.x) / ds
+    assert.ok(Math.abs(curvature) < 1 / 116, `tight radius at ${station}`)
+    assert.ok(Math.abs(curvature - previous) < 0.0008 * ds, `curvature jump at ${station}`)
+    previous = curvature
+  }
+  assert.ok(sampleTrack(422).position.distanceTo(new Vector3(330, 30, 191.83847910813842)) < 1e-9)
 })
 
 test('arc length, tangent, town clearance and velocity hold through all bends and the seam', () => {

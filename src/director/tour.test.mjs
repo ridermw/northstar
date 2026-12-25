@@ -3,13 +3,13 @@ import test from 'node:test'
 import { Group, MeshBasicMaterial, PerspectiveCamera, Vector3 } from 'three'
 import { handoff } from '../cast/handoff.ts'
 import { heightAt } from '../environment/index.ts'
-import { trainPose } from '../railway/route.ts'
+import { bridgeCross, sampleTrack, trainPose } from '../railway/route.ts'
 import { STACK_X, STACK_Y } from '../railway/train.ts'
 import { plazaRadius, treeRadius } from '../town/layout.ts'
 import { createDirector } from './index.ts'
 import { followTrain, tour } from './tour.ts'
 
-const camera = new PerspectiveCamera(36, 16 / 9)
+const camera = new PerspectiveCamera(36, 16 / 9, 0.5, 3200)
 const aspects = [0.4, 9 / 20, 390 / 844, 9 / 16, 3 / 4, 1, 1.1, 4 / 3, 21 / 9, 32 / 9, 16 / 9]
 
 function readFrame() {
@@ -62,6 +62,12 @@ test('16:9 ridge view matches 02-B train, tree and inlet framing', () => {
   const [rightX, rightY] = uv(...trainPoint(0, 8, 0))
   const slope = (rightY - leftY) / ((rightX - leftX) * camera.aspect)
   assert.ok(slope > 0.185 && slope < 0.188)
+  // The coaches still sit on the tangent. Beyond them the deck should bend
+  // visibly into the foreground, not simply acquire a steeper straight slope.
+  const [midU, midV] = uv(...sampleTrack(70).position.toArray())
+  const [endU, endV] = uv(...sampleTrack(117).position.toArray())
+  const chordV = leftY + (endV - leftY) * (midU - leftX) / (endU - leftX)
+  assert.ok(endU > 0.97 && endU < 1 && chordV - midV > 0.033)
   const [inletX, inletY] = uv(57, -8, 180)
   const deckY = rightY + slope * camera.aspect * (inletX - rightX)
   assert.ok(inletX > starX && inletY < deckY - 0.104)
@@ -91,6 +97,28 @@ test('the return catches the engine, then the dolly closes on the cab without lo
     const distance = camera.position.distanceTo(trainPose(t).position)
     assert.ok(distance < previous, `dolly reversed at ${t}s`)
     previous = distance
+  }
+})
+
+test('the curved pass preserves the tangent shot between marks, then releases to the harbour', () => {
+  // Surveyed from the original straight pass, not recomputed from the new track.
+  for (const [t, u, v, range] of [
+    [4, 0.57914, 0.64643, 118.1333],
+    [8, 0.59197, 0.65349, 96.4068],
+    [11, 0.59028, 0.63599, 66.9092],
+    [14, 0.58010, 0.58414, 33.3125],
+    [16, 0.59809, 0.76604, 20.1032],
+  ]) {
+    frame(t)
+    const nose = trainPoint(t, 8, 2)
+    const [x, y] = uv(...nose)
+    assert.ok(Math.hypot(x - u, y - v) < 0.0001, `nose at ${t}s`)
+    assert.ok(Math.abs(camera.position.distanceTo(new Vector3(...nose)) - range) < 0.001)
+  }
+  for (const [t, u, v] of [[18, 0.560, 0.114], [21, 0.421, 0.169], [24, 0.459, 0.148]]) {
+    frame(t)
+    const [x, y] = uv(0, 79.7, 0)
+    assert.ok(Math.hypot(x - u, y - v) < 0.002, `crown at ${t}s`)
   }
 })
 
@@ -230,7 +258,8 @@ function checkContinuity(aspect) {
   camera.aspect = aspect
   camera.updateProjectionMatrix()
   const h = 0.001
-  for (let t = 3; t <= 90; t += 3) {
+  const joins = Array.from({ length: 30 }, (_, i) => (i + 1) * 3)
+  for (const t of [...joins, 2, 16, 17, 18.65, 22, 23]) {
     const [a, b, c, d, e] = [-2, -1, 0, 1, 2].map(i => frame(t + i * h))
     for (let k = 0; k < c.length; k++) {
       const left = (3 * c[k] - 4 * b[k] + a[k]) / (2 * h)
@@ -242,7 +271,7 @@ function checkContinuity(aspect) {
   }
 }
 
-test('velocity and acceleration match across all 30 joins including the seam', () => {
+test('velocity and acceleration match at every mark, bridge adjustment and seam', () => {
   for (const aspect of aspects) checkContinuity(aspect)
 })
 
@@ -284,6 +313,7 @@ test('dolly stays clear of the roof, train, tree and spectator envelopes', () =>
     assert.ok(camera.position.distanceTo(trainPose(railTime(shot)).position) > 20)
     if (radius >= plazaRadius) assert.ok(y > 27)
     if (Math.abs(z - 280 - 0.24 * x) < 9) assert.ok(y > 45)
+    if (Math.abs(bridgeCross(x, z)) < 9) assert.ok(y > 45, `curved deck at ${shot}s`)
     if (y < 3) assert.ok(Math.abs(x) < 3 && z > 32)
   }
 })
@@ -296,7 +326,9 @@ test('the star and locomotive stay in shot from the return over the ridge to the
       const shot = (90 + i / 60) % 90
       frame(shot)
       visible(0, 83, 0)
+      if (shot <= 16) assert.ok(uv(0, 83, 0)[0] < 0.9, `crown crowded at ${shot}s, ${aspect}`)
       visible(...trainPoint(railTime(shot), STACK_X, STACK_Y))
+      for (const side of [-2, 2]) visible(...trainPoint(railTime(shot), -7.49, 5.2, side))
       for (const offset of [-7, 8]) for (const height of [0, 5]) for (const side of [-2, 0, 2]) {
         visible(...trainPoint(railTime(shot), offset, height, side))
       }
@@ -353,12 +385,20 @@ test('follow keeps cab and nose in frame without backing into scenery on narrow 
 test('the ride eases into and out of each bend without a camera velocity jump', () => {
   const fps = 60
   const previous = new Vector3(), velocity = new Vector3(), step = new Vector3()
+  const sight = new Vector3(), previousSight = new Vector3(), turn = new Vector3(), previousTurn = new Vector3()
   for (let i = -1; i <= 360 * fps + 1; i++) {
     const t = i / fps
     followTrain(camera, trainPose(t), t)
     step.subVectors(camera.position, previous).multiplyScalar(fps)
-    if (i > 0) assert.ok(step.distanceTo(velocity) * fps < 1, `acceleration at ${t}s`)
+    camera.getWorldDirection(sight)
+    turn.subVectors(sight, previousSight).multiplyScalar(fps)
+    if (i > 0) {
+      assert.ok(step.distanceTo(velocity) * fps < 1, `acceleration at ${t}s`)
+      assert.ok(turn.distanceTo(previousTurn) * fps < 0.025, `heading change at ${t}s`)
+    }
     previous.copy(camera.position)
     velocity.copy(step)
+    previousSight.copy(sight)
+    previousTurn.copy(turn)
   }
 })

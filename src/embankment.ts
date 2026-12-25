@@ -4,6 +4,7 @@ import {BRIDGE_HALF,routeLength,sampleTrack} from './railway/route.ts'
 import {Batch} from './railway/batch.ts'
 import {randomStream} from './town/layout.ts'
 import {surface} from './materials.ts'
+import {railDistance} from './environment/index.ts'
 import type {Pine} from './valley/pines.ts'
 
 // Offset is negative on the town-facing side of the return line. Set the
@@ -64,7 +65,9 @@ export function createEmbankment({scene,seed}:Context, groves:Pine[]):Part {
           (1-T.MathUtils.smoothstep(px,171,218))
         const limit=29.8+1.6*Math.sin(px/9+pz/17)+.85*Math.cos(px/4-pz/3)
         const h=T.MathUtils.lerp(height,Math.min(height,limit-y+1.3),wind)
-        if(h>2.3) groves.push({x:px,y:y-1.3,z:pz,h})
+        // The tallest cutouts project a third of their height to each side.
+        // Include the lean of the three crossed planes on the inside bends.
+        if(h>2.3 && railDistance(px,pz)>4.65+.37*h) groves.push({x:px,y:y-1.3,z:pz,h})
       }
     }
   }
