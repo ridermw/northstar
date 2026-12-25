@@ -1,23 +1,24 @@
 import type { PerspectiveCamera, Vector3 } from 'three'
 
-// Eye, point of interest (metres), vertical field of view (degrees).
-function mark(x: number, y: number, z: number, tx: number, ty: number, tz: number, fov: number) {
+// Eye, point of interest (metres), vertical field of view (degrees), lens shift (mm).
+function mark(x: number, y: number, z: number, tx: number, ty: number, tz: number, fov: number, shift = 0) {
   // Interpolate the sightline separately from the dolly. A distant target must
   // not pull the framing off a nearby subject during a change of focus.
   const d = Math.hypot(tx - x, ty - y, tz - z)
-  return { x, y, z, dx: (tx - x) / d, dy: (ty - y) / d, dz: (tz - z) / d, fov }
+  return { x, y, z, dx: (tx - x) / d, dy: (ty - y) / d, dz: (tz - z) / d, fov, shift }
 }
 
 const step = 3
 const marks = [
-  // 0: Ease east with the carriages, then catch the engine at the far arch.
-  mark(82, 74, 385,    -80, -39, 0,     47),
-  mark(98, 74, 386,    -73, -42, 0,     45),
-  mark(113, 73, 382,   -62, -47, 0,     43),
-  mark(126, 67, 371,    25, 5, 166,     40),
-  mark(135, 47, 350,   108, 36, 306,    39),
-  mark(142, 39, 338,   126, 33.5, 311,  39),
-  mark(148, 46, 326,   135, 39, 296,    44),
+  // 0: Shift the lens left instead of panning west. The viaduct stays shallow
+  // against the inlet, then steepens as the camera swings alongside the cab.
+  mark(92.6, 84, 405,   25.4, -39.62, 0, 40.94, -9.19),
+  mark(109, 81, 405,    25.9, -36.9, 0, 40, -9),
+  mark(124, 76, 399,    16.6, -32.7, 0, 39, -8),
+  mark(134, 65, 384,   -10, -26.3, 0,   37, -5),
+  mark(140, 48, 358,   -56, -22.6, 0,   36, -1),
+  mark(143, 39, 338,   -56.6, -29, 0,   39),
+  mark(148, 46, 330,   135, 39, 300,    44),
 
   // 21: Cross the deck, lifting the gaze to the skyline and then the crown.
   mark(139, 56, 296,    60, 24, 47,     48),
@@ -46,14 +47,15 @@ const marks = [
   mark(18, 45, 74,      0, 20, 2,       53),
   mark(18, 65, 127,     0, 37, 0,       49),
   mark(4, 88, 202,      0, 40, 0,       45),
-  mark(12, 82, 275,    -27, 20, 0,      46),
-  mark(39, 77, 337,    -56, -13, 0,     47),
-  mark(63, 75, 372,    -74, -32, 0,     48),
+  mark(25, 94, 284,    -0.9, 3.45, 0,   46, -2),
+  mark(58, 96, 351,     3.6, -27.9, 0,  45, -5),
+  mark(77, 90, 394,    19.9, -37.3, 0,  42, -8),
 ]
 
-function lens(camera: PerspectiveCamera, fov: number) {
-  if (camera.fov === fov) return
+function lens(camera: PerspectiveCamera, fov: number, shift = 0) {
+  if (camera.fov === fov && camera.filmOffset === shift) return
   camera.fov = fov
+  camera.filmOffset = shift
   camera.updateProjectionMatrix()
 }
 
@@ -82,7 +84,12 @@ export function tour(camera: PerspectiveCamera, seconds: number) {
   const back = ridge ** 3 * (10 + ridge * (6 * ridge - 15)) * crop
   camera.position.set(x, y, z)
   camera.lookAt(x + sample('dx') * (1 - back * 0.38), y + sample('dy'), z + sample('dz'))
-  lens(camera, sample('fov') + portrait * 16 + back * 10)
+  const fov = sample('fov') + portrait * 16 + back * 10
+  // Keep the landscape lens shift in projection units. Very tall phones need
+  // the same horizontal coverage as 9:16 as the engine passes the camera.
+  const width = Math.min(1, camera.aspect * 16 / 9)
+  const narrow = width < 1 ? 360 / Math.PI * Math.atan(Math.tan(fov * Math.PI / 360) / width) : fov
+  lens(camera, fov + back * (narrow - fov), sample('shift') * Math.min(1, camera.aspect))
 }
 
 export function followTrain(camera: PerspectiveCamera, pose: { position: Vector3; forward: Vector3 }, seconds = 0) {

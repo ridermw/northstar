@@ -10,7 +10,7 @@ test('repeated height samples, level town, open water and clear approach', () =>
   const first = sample()
   assert.deepEqual(first, sample())
   assert.deepEqual(first.slice(0, 5), [0, 0, 0, 0, -8])
-  assert.ok(first[5] > 0 && first[6] > 120)
+  assert.ok(first[5] > 0 && first[6] > 40)
   assert.ok(first[6] !== heightAt(-410, -600, 67))
   for (let x = -510; x <= 555; x += 5) {
     for (let z = 165; z <= 340; z += 5) {
@@ -31,8 +31,8 @@ test('opening saddle leaves sky above the tree and room for rail traffic below t
     return pitch
   }
   assert.ok(skyline(0)<.05)
-  assert.ok(skyline(-.39)>skyline(0)+.065)
-  assert.ok(skyline(.25)>skyline(0)+.035)
+  assert.ok(skyline(-.6)>skyline(0)+.015)
+  assert.ok(skyline(.5)>skyline(0)+.015)
   assert.ok(Math.abs(heightAt(-38,337)-22)<1)
   for (let x=-160; x<160; x+=2) {
     assert.ok(heightAt(x,280+.24*x)<14)
@@ -54,7 +54,7 @@ test('quality thins the same forest; a reload never duplicates snow', () => {
     const flakes = emitters[0].geometry.getAttribute('position')
     const p = new Vector3(), matrix = new Matrix4()
     let trees = 0, treesInFrame = 0, snowInFrame = 0
-    const samples = []
+    const samples = [], framing = []
     for (const stand of objects.filter(o => o.isInstancedMesh)) {
       trees += stand.count
       for (let i = 0; i < stand.count; i++) {
@@ -65,13 +65,15 @@ test('quality thins the same forest; a reload never duplicates snow', () => {
         if (frustum.containsPoint(p)) treesInFrame++
         if (stand.name === 'Framing firs') {
           const tip = new Vector3(0, 1, 0).applyMatrix4(matrix).project(camera)
-          if (p.x < 0) {
-            assert.ok(tip.x < -.69 && tip.x > -1.1, `Opening left frame: ${tip.x}`)
-            assert.ok(tip.y < 1 && tip.y > -.66)
-          } else assert.ok(tip.x>.82 && tip.y<-.7, `Opening lower right: ${tip.toArray()}`)
+          framing.push({ tip, foot: p.clone() })
         }
       }
     }
+    // The near spruce runs out of the top left; its neighbour ends below the peaks.
+    const [near, second] = framing
+    assert.ok(near.tip.x < -.85 && near.tip.x > -1.5 && near.tip.y > 1, `Near spruce: ${near.tip.toArray()}`)
+    assert.ok(second.tip.x < -.62 && second.tip.x > -.85 && second.tip.y < .8, `Second spruce: ${second.tip.toArray()}`)
+    assert.ok(framing.every(({ foot }) => foot.y >= heightAt(foot.x, foot.z) - .5 || foot.x > 90))
     // Match the shader's wrapping volume at t=0. These are candidates before depth testing.
     for (let i = 0; i < flakes.count; i++) {
       p.fromBufferAttribute(flakes, i)
@@ -93,4 +95,48 @@ test('quality thins the same forest; a reload never duplicates snow', () => {
   assert.ok(high.treesInFrame > low.treesInFrame && high.snowInFrame > low.snowInFrame)
   assert.deepEqual(low.samples, high.samples)
   assert.deepEqual(load('high'), high)
+})
+
+test('the ridge camera clears the near spruces and cornice in both directions', () => {
+  const camera = new PerspectiveCamera(36, 16/9), scene = new Scene(), matrix = new Matrix4()
+  const part = createEnvironment({ camera, scene, seed: 1225, clock: { time: 0 } }, 'low')
+  const stand = scene.children[0].children.find(o => o.name === 'Framing firs')
+  const trees = []
+  for (let i = 0; i < stand.count; i++) {
+    stand.getMatrixAt(i, matrix)
+    const e = matrix.elements
+    trees.push({ x: e[12], y: e[13], z: e[14], h: e[5], width: Math.hypot(e[0], e[2]) })
+  }
+  part.dispose()
+  for (let t = 66; t < 111; t += .1) {
+    tour(camera, t % 90)
+    const { x, y, z } = camera.position
+    assert.ok(y > heightAt(x, z) + 1.2, `Buried at ${t.toFixed(1)}`)
+    for (const tree of trees) {
+      const u = Math.max(0, (y - tree.y) / tree.h)
+      if (u > 1.02) continue
+      const reach = tree.width * .24 * Math.max(0, 1.05 - u)
+      assert.ok(Math.hypot(x - tree.x, z - tree.z) > reach + 3, `Branches at ${t.toFixed(1)}`)
+    }
+  }
+})
+
+test('the opening shows a jagged skyline under a clear strip of sky', () => {
+  const camera = new PerspectiveCamera(36, 16/9)
+  tour(camera, 0)
+  camera.updateMatrixWorld()
+  const tops = []
+  for (let i = 0; i < 64; i++) {
+    const ray = new Vector3((i + .5) / 32 - 1, .9, .5).unproject(camera).sub(camera.position)
+    const flat = Math.hypot(ray.x, ray.z)
+    let top = 1
+    for (let d = 300; d < 2300; d += 8) {
+      const x = camera.position.x + ray.x / flat * d, z = camera.position.z + ray.z / flat * d
+      top = Math.min(top, (1 - new Vector3(x, heightAt(x, z), z).project(camera).y) / 2)
+    }
+    tops.push(Math.max(0, top))
+  }
+  const sky = tops.reduce((a, b) => a + b) / tops.length
+  assert.ok(sky > .06 && sky < .09, `Sky: ${sky}`)
+  assert.ok(Math.max(...tops) - Math.min(...tops) > .05)
 })

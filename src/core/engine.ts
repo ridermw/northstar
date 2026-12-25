@@ -2,6 +2,7 @@ import { GridHelper, PerspectiveCamera, Scene } from 'three'
 import { createClock, createFrame } from './clock.ts'
 import { SEED } from './config.ts'
 import { createFinish } from './finish.ts'
+import { createCulledDraw } from './instances.ts'
 import type { Context, Part } from './types'
 
 // Even a same-aspect resize can clear the canvas without changing the lens.
@@ -27,27 +28,38 @@ export function resize({ renderer, camera }: Context, width: number, height: num
 export function run(ctx: Context, world: Part, onError: (error: unknown) => void, params?: URLSearchParams) {
   const { renderer, scene, camera } = ctx
   const finish = params && createFinish(renderer, params)
-  const frame = createFrame(ctx.clock, world)
+  let frame = createFrame(ctx.clock, world)
+  const page = renderer.domElement?.ownerDocument
+  const rebase = () => { frame = createFrame(ctx.clock, world) }
+  const adaptive = params?.get('adaptive') !== '0'
+  let culledDraw: (() => void) | undefined
   const pose = camera.matrixWorld.clone()
   const lens = camera.projectionMatrix.clone()
   let presentedTime: number | undefined
+  let presentedReduced = false
   const grid = scene.children.length ? null : new GridHelper(500, 25, 0xb3cce5, 0x445978)
   if (grid) scene.add(grid)
 
+  page?.addEventListener('visibilitychange', rebase)
   renderer.setAnimationLoop(now => {
     try {
-      frame(now)
+      if (page?.hidden) return
+      const reduced = frame(now) && adaptive
       // Let navigation and audio tick, but keep the last composited image and
       // draw statistics while the deterministic world and camera are still.
       const sizeChanged = resized.delete(renderer)
       camera.updateMatrixWorld()
-      if (ctx.clock.paused && !sizeChanged && ctx.clock.time === presentedTime &&
+      if (ctx.clock.paused && !presentedReduced && !sizeChanged && ctx.clock.time === presentedTime &&
           pose.equals(camera.matrixWorld) && lens.equals(camera.projectionMatrix)) return
-      renderer.render(scene, camera)
+      if (reduced) {
+        culledDraw ??= createCulledDraw(ctx)
+        culledDraw()
+      } else renderer.render(scene, camera)
       finish?.apply()
       pose.copy(camera.matrixWorld)
       lens.copy(camera.projectionMatrix)
       presentedTime = ctx.clock.time
+      presentedReduced = reduced
     } catch (error) {
       renderer.setAnimationLoop(null)
       onError(error)
@@ -55,6 +67,7 @@ export function run(ctx: Context, world: Part, onError: (error: unknown) => void
   })
 
   return () => {
+    page?.removeEventListener('visibilitychange', rebase)
     renderer.setAnimationLoop(null)
     if (grid) {
       scene.remove(grid)

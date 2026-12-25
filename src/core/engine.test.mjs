@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Group, Vector3 } from 'three'
+import { BoxGeometry, Color, DynamicDrawUsage, Group, InstancedMesh, Matrix4, MeshLambertMaterial, Vector3 } from 'three'
 import { createClock, PERIOD } from './clock.ts'
 import { createContext, resize, run } from './engine.ts'
 
@@ -119,6 +119,121 @@ test('seeks wrap negative times and reject non-finite input', () => {
   clock.seek(2 * PERIOD + 12)
   clock.seek(Infinity)
   assert.equal(clock.time, 12)
+})
+
+test('sustained slow playback advances, but pauses, seeks and isolated stalls reset the step limit', () => {
+  const ctx = fixture('t=359.5')
+  const { renderer, clock } = ctx
+  const stop = run(ctx, {}, assert.fail)
+  for (let i = 0; i <= 5; i++) renderer.frame(i * 200)
+  assert.ok(Math.abs(clock.time - .3) < 1e-10)
+  renderer.frame(2200)
+  assert.ok(Math.abs(clock.time - .3 - 1 / 3) < 1e-10)
+  clock.seek(60)
+  renderer.frame(4200)
+  assert.equal(clock.time, 60.1)
+  clock.paused = true
+  for (let i = 5; i <= 10; i++) renderer.frame(i * 1000)
+  assert.equal(clock.time, 60.1)
+  clock.paused = false
+  renderer.frame(20_000)
+  assert.equal(clock.time, 60.2)
+  stop()
+})
+
+test('tab visibility rebases even when no callbacks arrive while hidden', () => {
+  const ctx = fixture()
+  const { renderer, clock } = ctx
+  const page = new EventTarget()
+  renderer.domElement = { ownerDocument: page }
+  const setHidden = hidden => {
+    page.hidden = hidden
+    page.dispatchEvent(new Event('visibilitychange'))
+  }
+  const stop = run(ctx, {}, assert.fail)
+  renderer.frame(0)
+  renderer.frame(32)
+  setHidden(true)
+  renderer.frame(3500)
+  assert.equal(renderer.renders, 2)
+  setHidden(false)
+  renderer.frame(30_000)
+  assert.equal(clock.time, .032)
+  setHidden(true)
+  setHidden(false)
+  renderer.frame(180_000)
+  assert.equal(clock.time, .032)
+  renderer.frame(180_016)
+  assert.equal(clock.time, .048)
+  stop()
+})
+
+function stand(ctx) {
+  const trees = new InstancedMesh(new BoxGeometry(), new MeshLambertMaterial(), 1000)
+  const group = new Group()
+  group.position.x = 1000
+  group.add(trees)
+  ctx.scene.add(group)
+  const matrix = new Matrix4(), color = new Color()
+  for (let i = 0; i < trees.count; i++) {
+    trees.setMatrixAt(i, matrix.setPosition(i === 900 ? -1000 : 0, 0, 0))
+    trees.setColorAt(i, color.setScalar(i))
+  }
+  return trees
+}
+
+test('slow playback submits only in-frame instances, then restores full review on pause and recovery', () => {
+  const ctx = fixture()
+  const { renderer, clock } = ctx
+  const trees = stand(ctx), moving = stand(ctx), partial = stand(ctx)
+  moving.instanceMatrix.setUsage(DynamicDrawUsage)
+  partial.instanceMatrix.addUpdateRange(16, 16)
+  const draws = []
+  renderer.render = () => {
+    assert.equal(moving.count, 1000)
+    assert.equal(partial.count, 1000)
+    draws.push([trees.count, trees.instanceMatrix.array[12], trees.instanceColor.array[0]])
+  }
+  const stop = run(ctx, {}, assert.fail)
+  for (let i = 0; i <= 5; i++) renderer.frame(i * 100)
+  assert.deepEqual(draws[4], [1000, 0, 0])
+  assert.deepEqual(draws[5], [1, -1000, 900])
+  assert.equal(trees.count, 1000)
+  assert.equal(trees.instanceColor.array[0], 0)
+  trees.parent.position.x = 0
+  renderer.frame(550)
+  assert.deepEqual(draws[6], [999, 0, 0])
+  clock.paused = true
+  renderer.frame(600)
+  renderer.frame(700)
+  assert.equal(draws.length, 8)
+  assert.deepEqual(draws[7], [1000, 0, 0])
+  clock.paused = false
+  for (let i = 1; i <= 120; i++) renderer.frame(700 + i * 16)
+  assert.deepEqual(draws.at(-2), [999, 0, 0])
+  assert.deepEqual(draws.at(-1), [1000, 0, 0])
+  stop()
+})
+
+test('adaptive=0 leaves full batches alone, and a failed draw restores the source arrays', () => {
+  for (const adaptive of [0, 1]) {
+    const ctx = fixture()
+    const trees = stand(ctx)
+    const { renderer } = ctx
+    const source = [trees.instanceMatrix.array, trees.instanceColor.array]
+    let failed = false
+    renderer.render = () => { if (trees.count < 1000) throw new Error('draw failed') }
+    const stop = run(ctx, {}, error => {
+      assert.equal(error.message, 'draw failed')
+      failed = true
+    }, new URLSearchParams(`adaptive=${adaptive}&fx=off`))
+    for (let i = 0; i <= 5; i++) renderer.frame(i * 100)
+    assert.equal(failed, !!adaptive)
+    assert.equal(trees.count, 1000)
+    assert.equal(trees.instanceMatrix.array, source[0])
+    assert.equal(trees.instanceColor.array, source[1])
+    stop()
+  }
 })
 
 test('a failed update stops the loop before presenting an invalid frame', () => {

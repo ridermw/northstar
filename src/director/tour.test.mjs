@@ -3,6 +3,7 @@ import test from 'node:test'
 import { PerspectiveCamera, Vector3 } from 'three'
 import { heightAt } from '../environment/index.ts'
 import { trainPose } from '../railway/route.ts'
+import { plazaRadius, treeRadius } from '../town/layout.ts'
 import { createDirector } from './index.ts'
 import { followTrain, tour } from './tour.ts'
 
@@ -11,7 +12,7 @@ const camera = new PerspectiveCamera(36, 16 / 9)
 function readFrame() {
   const { x, y, z } = camera.position
   const dir = camera.getWorldDirection(new Vector3())
-  return [x, y, z, dir.x, dir.y, dir.z, camera.fov]
+  return [x, y, z, dir.x, dir.y, dir.z, camera.fov, camera.filmOffset]
 }
 
 function frame(t) {
@@ -25,33 +26,70 @@ function visible(x, y, z) {
     `outside frame: ${x}, ${y}, ${z}`)
 }
 
-function trainPoint(t, offset, height) {
+function trainPoint(t, offset, height, side = 0) {
   const { position, forward } = trainPose(t)
-  return [position.x + forward.x * offset, position.y + height, position.z + forward.z * offset]
+  return [position.x + forward.x * offset - forward.z * side, position.y + height,
+    position.z + forward.z * offset + forward.x * side]
 }
 
-test('16:9 ridge view leaves sky over the town and room for the whole consist', () => {
+// Match the runtime cut back to the approaching train while Santa fills the frame.
+function railTime(shot) {
+  return shot < 54 ? shot : shot + 270
+}
+
+function uv(x, y, z) {
+  const p = new Vector3(x, y, z).project(camera)
+  return [(1 + p.x) / 2, (1 - p.y) / 2]
+}
+
+test('16:9 ridge view matches 02-B train, tree and inlet framing', () => {
   frame(0)
-  function uv(x, y, z) {
-    const p = new Vector3(x, y, z).project(camera)
-    return [(1 + p.x) / 2, (1 - p.y) / 2]
-  }
   const [starX, starY] = uv(0, 79.7, 0)
   const [footX, footY] = uv(0, 0, 0)
   const [noseX, noseY] = uv(...trainPoint(0, 8, 2))
-  // Pose study 8 balances the skyline against the separation between quay and deck.
   const [tailX, tailY] = uv(...trainPoint(0, -80, 2))
-  assert.ok(Math.hypot(starX - 0.63, starY - 0.17) < 0.01)
-  assert.ok(Math.abs(footX - starX) < 0.01 && footY - starY > 0.23 && footY - starY < 0.28)
-  assert.ok(Math.hypot(noseX - 0.53, noseY - 0.65) < 0.01)
-  assert.ok(Math.hypot(tailX - 0.22, tailY - 0.51) < 0.01)
-  assert.ok(Math.abs(noseX - tailX - 0.30) < 0.01)
+  // Lower than the reference star so the saddle and sky remain in the shot.
+  assert.ok(Math.hypot(starX - 0.65, starY - 0.112) < 0.003)
+  assert.ok(Math.abs(footX - starX) < 0.01 && footY - starY > 0.25 && footY - starY < 0.27)
+  assert.ok(Math.hypot(noseX - 0.543, noseY - 0.658) < 0.003)
+  assert.ok(Math.hypot(tailX - 0.199, tailY - 0.544) < 0.003)
+  assert.ok(Math.abs(noseX - tailX - 0.345) < 0.003)
   const [leftX, leftY] = uv(...trainPoint(0, -80, 0))
   const [rightX, rightY] = uv(...trainPoint(0, 8, 0))
   const slope = (rightY - leftY) / ((rightX - leftX) * camera.aspect)
-  assert.ok(slope > 0.27 && slope < 0.32)
-  assert.ok(rightY - uv(0, 0, 115)[1] > 0.13)
+  assert.ok(slope > 0.185 && slope < 0.195)
+  const [inletX, inletY] = uv(57, -8, 180)
+  const deckY = rightY + slope * camera.aspect * (inletX - rightX)
+  assert.ok(inletX > starX && inletY < deckY - 0.1)
+  assert.ok(rightY - uv(0, 0, 115)[1] > 0.19)
+})
 
+test('the return catches the engine, then the dolly closes on the cab without losing the crown', () => {
+  for (const [shot, u, v, noseU, noseV] of [
+    [85, 0.605, 0.130, 0.390, 0.846],
+    [5, 0.651, 0.115, 0.580, 0.683],
+    [10, 0.640, 0.108, 0.596, 0.720],
+    [12, 0.640, 0.100, 0.606, 0.684],
+    [15, 0.610, 0.090, 0.734, 0.648],
+  ]) {
+    frame(shot)
+    const [starX, starY] = uv(0, 79.7, 0)
+    const [noseX, noseY] = uv(...trainPoint(railTime(shot), 8, 2))
+    assert.ok(Math.hypot(starX - u, starY - v) < 0.005, `star at ${shot}s`)
+    assert.ok(Math.hypot(noseX - noseU, noseY - noseV) < 0.005, `nose at ${shot}s`)
+  }
+  let previous = Infinity
+  for (let i = 0; i <= 15 * 60; i++) {
+    const t = i / 60
+    frame(t)
+    const distance = camera.position.distanceTo(trainPose(t).position)
+    assert.ok(distance < previous, `dolly reversed at ${t}s`)
+    previous = distance
+  }
+})
+
+function skyFraction(t) {
+  frame(t)
   // Estimate the visible sky by projecting the highest ridge in each screen column.
   const skyline = Array(80).fill(1)
   const { x, z } = camera.position
@@ -68,16 +106,23 @@ test('16:9 ridge view leaves sky over the town and room for the whole consist', 
     }
   }
   assert.ok(skyline.every(v => v < 1))
-  const sky = skyline.reduce((sum, v) => sum + v, 0) / skyline.length
-  assert.ok(sky >= 0.065 && sky <= 0.12, `sky fraction: ${sky}`)
+  return skyline.reduce((sum, v) => sum + v, 0) / skyline.length
+}
+
+test('the opening and low pass both show sky above the peaks', () => {
+  for (const t of [0, 12]) {
+    const sky = skyFraction(t)
+    assert.ok(sky > 0.01, `sky fraction at ${t}s: ${sky}`)
+  }
 })
 
 test('the opening, square and handoff are repeatable after pause, seek and wrap', () => {
   const opening = frame(0)
-  assert.deepEqual(opening.slice(0, 3), [82, 74, 385])
-  assert.equal(camera.fov, 47)
-  const centre = new Vector3(-80, -39, 0).project(camera)
-  assert.ok(Math.hypot(centre.x, centre.y) < 1e-10)
+  assert.deepEqual(opening.slice(0, 3), [92.6, 84, 405])
+  assert.equal(camera.fov, 40.94)
+  assert.equal(camera.filmOffset, -9.19)
+  const axis = new Vector3(25.4, -39.62, 0).sub(camera.position).normalize()
+  assert.ok(axis.distanceTo(camera.getWorldDirection(new Vector3())) < 1e-10)
   visible(0, 83, 0)
   visible(39, 33, 289)
   const handoff = frame(60)
@@ -108,7 +153,9 @@ test('the push into the square keeps the whole tree in view through 36 seconds',
   }
 })
 
-test('velocity and acceleration match across all 30 joins including the seam', () => {
+function checkContinuity(aspect) {
+  camera.aspect = aspect
+  camera.updateProjectionMatrix()
   const h = 0.001
   for (let t = 3; t <= 90; t += 3) {
     const [a, b, c, d, e] = [-2, -1, 0, 1, 2].map(i => frame(t + i * h))
@@ -120,6 +167,10 @@ test('velocity and acceleration match across all 30 joins including the seam', (
       assert.ok(Math.abs(change) < 0.06, `acceleration at ${t}s, channel ${k}`)
     }
   }
+}
+
+test('velocity and acceleration match across all 30 joins including the seam', () => {
+  for (const aspect of [9 / 20, 9 / 16, 1, 16 / 9]) checkContinuity(aspect)
 })
 
 test('named shots cut directly and tour rejoins at the current clock time', () => {
@@ -136,38 +187,45 @@ test('named shots cut directly and tour rejoins at the current clock time', () =
     director.update(clock.time, 0.1)
     assert.deepEqual(readFrame(), expected)
   }
+  director.go('reveal')
+  assert.equal(camera.filmOffset, -9.19)
   director.go('train')
+  assert.equal(camera.filmOffset, 0)
   const train = readFrame()
   followTrain(camera, trainPose(clock.time), clock.time)
   assert.deepEqual(readFrame(), train)
   clock.time = 174
   director.go('tour')
-  assert.equal(camera.position.z, 337)
+  assert.equal(camera.position.z, 351)
+  assert.equal(camera.filmOffset, -5)
   assert.equal(clock.time, 174)
   assert.ok(clock.paused)
 })
 
 test('dolly stays clear of the roof, train, tree and spectator envelopes', () => {
   for (let i = 0; i < 90 * 60; i++) {
-    const [x, y, z] = frame(i / 60)
+    const shot = i / 60
+    const [x, y, z] = frame(shot)
     const radius = Math.hypot(x, z)
-    assert.ok(y > 1.5 && radius > 18)
-    if (radius >= 54) assert.ok(y > 27)
+    assert.ok(y > 1.5 && y > heightAt(x, z) + 1.5 && radius > treeRadius)
+    assert.ok(camera.position.distanceTo(trainPose(railTime(shot)).position) > 20)
+    if (radius >= plazaRadius) assert.ok(y > 27)
     if (Math.abs(z - 280 - 0.24 * x) < 9) assert.ok(y > 45)
     if (y < 3) assert.ok(Math.abs(x) < 3 && z > 32)
   }
 })
 
 test('the star and locomotive stay in shot from the return over the ridge to the low pass', () => {
-  for (const aspect of [9 / 16, 1, 4 / 3, 16 / 9]) {
+  for (const aspect of [9 / 20, 9 / 16, 1, 1.1, 4 / 3, 16 / 9]) {
     camera.aspect = aspect
     camera.updateProjectionMatrix()
     for (let i = -5 * 60; i <= 16 * 60; i++) {
-      const t = i / 60
-      frame(90 + t)
+      const shot = (90 + i / 60) % 90
+      frame(shot)
       visible(0, 83, 0)
-      visible(...trainPoint(t, -7, 5))
-      visible(...trainPoint(t, 8, 0))
+      for (const offset of [-7, 8]) for (const height of [0, 5]) for (const side of [-2, 0, 2]) {
+        visible(...trainPoint(railTime(shot), offset, height, side))
+      }
     }
   }
   frame(15)

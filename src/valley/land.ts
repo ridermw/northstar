@@ -18,25 +18,28 @@ export function trimSubmerged(mesh:T.PlaneGeometry) {
   mesh.setIndex(visible)
 }
 
-// From the viaduct, the inlet bends towards the eastern harbour. Both the
-// snow mesh and the fishing village use this shoreline in metres.
+// The channel runs along the chapel cliffs, then turns across the eastern
+// spans. Leave a wooded spur between the engine and the open water.
 export function channel(z: number) {
-  return 57 + 13 * Math.sin((z - 192) / 26) - .12 * (z - 245) + 2.5 * Math.sin(z / 9)
+  return 58 + 60 * smooth(z, 198, 302) + 3.6 * Math.sin((z - 156) / 11)
+    - 45 * smooth(z, 308, 380)
 }
 
 export function riverbank(x: number, z: number) {
   const u = x - channel(z)
   const left = u < 0
-  const inlet = Math.abs(u) - (9 + 23 * (1 - smooth(z, 190, 276)) + 3 * Math.cos(.14 * z))
-  const harbour = left ? 205 + 10 * Math.cos(x / 16) + 9 * Math.sin(x / 8) : 158 + 8 * Math.sin(x / 11)
+  const width = 11 + 18 * (1 - smooth(z, 172, 274)) + 2.8 * Math.cos(.14 * z)
+  const inlet = Math.abs(u) - width - (left ? 4 * Math.cos(z / 9) : 2 * Math.sin(z / 4))
+  const harbour = left ? 212 + 12 * Math.cos(x / 16) + 7 * Math.sin(x / 8) : 159 + 8 * Math.sin(x / 11)
   const headland = Math.min(z - harbour, 356 - z + 5*Math.sin(x/12), x + 130, 203 - x, inlet)
   const rocks = Math.sin(.32 * x + .21 * z) + .54 * Math.cos(.31 * z - .71 * x) + .22 * Math.sin(.7 * z + .82 * x)
   const edge = headland + rocks * 1.5
   const side = left ? 12 : 20
   const valley = Math.cos(.055 * x) * Math.sin(.041 * z) + .54 * Math.cos(.18 * x - .07 * z)
   const variation = Math.min(1, Math.abs(z - 280 - .24 * x) / 19)
-  const top = 1 + (side - 8) * variation + (valley * 3.4 + rocks * .46) * (.3 + variation * .7)
-  const falloff = left ? 15 : 20+6*Math.sin(x/17+z/19)
+  const ledge = left ? 0 : 5 * smooth(z, 210, 250) * (1 - smooth(z, 258, 282))
+  const top = 1 + (side - 8) * variation + (valley * 3.4 + rocks * .46) * (.3 + variation * .7) - ledge
+  const falloff = left ? 11 : 13 + 4 * Math.sin(x / 17 + z / 19)
   const h = T.MathUtils.lerp(-12, top, smooth(edge, 0, falloff))
   // Keep a solid rock shelf beneath all four corners of the promontory chapel.
   const apron = Math.hypot(Math.max(0,Math.abs(x-114)-11), Math.max(0,Math.abs(z-185)-7.5))
