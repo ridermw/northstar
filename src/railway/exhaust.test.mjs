@@ -6,6 +6,24 @@ import { trainPose } from './route.ts'
 import { STACK_X, STACK_Y } from './train.ts'
 import { tour } from '../director/tour.ts'
 
+test('transparent train effects sort at the same depth after a seek as on a fresh load', () => {
+  const camera = new PerspectiveCamera(36, 16 / 9), root = new Group()
+  const update = buildEffects(root, new Group(), camera, 1225)
+  const meshes = ['Rail glints', 'Lamp scattering', 'Chimney exhaust'].map(name => root.getObjectByName(name))
+  for (const t of [0, 5, 15, 90, 174, 292, 0]) {
+    tour(camera, t)
+    update(t)
+    for (const mesh of meshes) {
+      // The renderer caches its sort centre on the first draw, even with culling off.
+      const geometry = mesh.geometry
+      if (!geometry.boundingSphere) geometry.computeBoundingSphere()
+      const sorted = geometry.boundingSphere.center.clone()
+      geometry.computeBoundingSphere()
+      assert.ok(sorted.distanceTo(geometry.boundingSphere.center) < .0001, `${mesh.name} at ${t}s`)
+    }
+  }
+})
+
 test('the silver trail lifts over the coaches without forming a solid bank at the crossing', () => {
   const root = new Group(), camera = new PerspectiveCamera(36, 16 / 9)
   const update = buildEffects(root, new Group(), camera, 1225)

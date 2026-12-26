@@ -63,6 +63,9 @@ function headlight(root: THREE.Group, engine: THREE.Group) {
       strip.setXYZ(i + segments + 1, p.x - width * f.z, p.y + 0.03, p.z + width * f.x)
     }
     strip.needsUpdate = true
+    // Transparent sorting uses the world-space vertices' centre even when
+    // frustum culling is off. It must follow the train after a seek.
+    spill.geometry.computeBoundingSphere()
   }
 }
 
@@ -101,7 +104,10 @@ function billboards(root: THREE.Group, camera: THREE.Camera, count: number, map:
         else uvs.setXY(slot, ((tile & 1) + u) / 2, (((tile >> 1) & 1) + v) / 2)
       }
     },
-    flush() { positions.needsUpdate = color.needsUpdate = uvs.needsUpdate = true },
+    flush() {
+      positions.needsUpdate = color.needsUpdate = uvs.needsUpdate = true
+      geometry.computeBoundingSphere()
+    },
   }
 }
 
