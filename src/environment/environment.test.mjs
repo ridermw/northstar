@@ -256,7 +256,7 @@ test('foreground firs and drifts stay clear of the flight camera through the loo
   createEnvironment({ scene, seed: 1225, clock: { time: 0 } }, 'low')
   const near = [], matrix = new Matrix4()
   for (const mesh of scene.children[0].children) {
-    if (!/^(Framing|Broken) firs$|^Foreground crowns$/.test(mesh.name)) continue
+    if (!/^(Framing|Broken|Windward) firs$|^Foreground crowns$/.test(mesh.name)) continue
     const position = mesh.geometry.getAttribute('position')
     for (let i=0; i<mesh.count; i++) {
       mesh.getMatrixAt(i,matrix)

@@ -23,6 +23,8 @@ const field = `
     // the walls. Whole blocks between them stay in shadow.
     float busy = smoothstep(0.1, 0.9, sin(hearthAt.x * 0.083 + 1.9 * sin(hearthAt.z * 0.051)) * sin(hearthAt.z * 0.074 + 1.4 * sin(hearthAt.x * 0.047)) + 0.45);
     float street = busy * exp(-height / 3.6) * (1.0 - up) * (1.0 - smoothstep(110.0, 175.0, r)) * smoothstep(54.0, 62.0, r);
+    // The crowded quarter below the clock hall is lit from more doorways.
+    street *= 1.0 + 0.9 * smoothstep(-55.0, -85.0, hearthAt.x) * smoothstep(-10.0, 20.0, hearthAt.z);
     // Neighbouring shops burn differently; the glow drifts along the row.
     float mottled = 0.78 + 0.22 * sin(hearthAt.x * 0.19 + 1.7 * sin(hearthAt.z * 0.13));
     return (vec3(1.0, 0.56, 0.23) * square * 1.5 + vec3(1.0, 0.47, 0.17) * lane * 0.95 + vec3(1.0, 0.5, 0.19) * street * 0.6) * mottled;

@@ -140,6 +140,7 @@ export function annexLots(houses: House[], seed: number) {
   const occupied: Footprint[] = [hall, chapel, ...houses, ...marketLots(houses)]
   const wings: Annex[] = []
   function place(wing: Annex) {
+    if (Math.abs(wing.x) + wing.halfX > 185) return
     if (!clearOfRoutes(wing) || !clearOfInlet(wing) || wing.z + wing.halfZ > 108 || wing.z - wing.halfZ < -118 ||
         occupied.some(lot => !wing.hosts.some(host => host === lot) && overlaps(lot, wing))) return
     occupied.push(wing)
@@ -178,6 +179,17 @@ export function annexLots(houses: House[], seed: number) {
     const long = 2.9 + infill() * 1.1, short = 2.2 + infill() * 0.7
     const lot = { x, z, halfX: across ? long : short, halfZ: across ? short : long }
     if (Math.hypot(x, z) < 68 || (z < 0 && infill() < 0.45)) continue
+    const before = wings.length
+    place({ ...lot, hosts: [] })
+    built += wings.length - before
+  }
+  // The old quarter between the clock hall and the western harbour is the most
+  // crowded: narrow houses take the gaps the broader cottages left.
+  for (let i = 0, built = 0; i < 9000 && built < 46; i++) {
+    const x = -184 + infill() * 150, z = -112 + infill() * 218
+    const lot = { x, z, halfX: 1.95 + infill() * 0.5, halfZ: 2.3 + infill() * 0.7 }
+    if (infill() < 0.5) [lot.halfX, lot.halfZ] = [lot.halfZ, lot.halfX]
+    if (Math.hypot(x, z) < 68) continue
     const before = wings.length
     place({ ...lot, hosts: [] })
     built += wings.length - before

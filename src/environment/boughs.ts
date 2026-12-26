@@ -186,7 +186,7 @@ export function snowySpruce(rnd: Random, fine = true, snapped = 1, coarse = fals
         const crest = Math.sqrt(Math.max(0,1-rim**2.2))
         // The rim curls under and hangs in soft lobes between the twigs.
         const y = spine[1]+taper*(high*swell*(crest+.12*Math.sin(t*11+q*3+p1)*crest)-wide*rim**2.6*(.42+.5*finger))
-        color.copy(shade).lerp(snow,Math.min(1,.2+.86*crest*(.82+.18*swell)))
+        color.copy(shade).lerp(snow,Math.min(1,.27+.86*crest*(.82+.18*swell)))
         vertex([spine[0]-s*w,y,spine[2]+c*w],color,light,.86+.05*q,.2+.3*t+.3*phase)
         if (!j || !k) continue
         const n = start+j*(across+1)+k
@@ -201,7 +201,7 @@ export function snowySpruce(rnd: Random, fine = true, snapped = 1, coarse = fals
       const angle = ring*.77+tau*(b+.34*(rnd()-.5))/count, c = Math.cos(angle), s = Math.sin(angle)
       const height = .07+.9*t**.9+.022*(rnd()-.5)
       const length = (.013+.2*(1-t)**.85)*(.78+.42*rnd()), sag = length*(.46+.3*rnd())
-      const light = .64+.34*rnd()
+      const light = .88+.3*rnd()
       const at = (u: number): Vec => [c*length*u,height-sag*(.22*u+.78*u*u),s*length*u]
       frond(at(.02),angle,length*1.18,length*.44,sag*1.25,light*.8,.08)
       const twigs = ring>12 ? 4 : fine ? 12 : 8
@@ -212,7 +212,7 @@ export function snowySpruce(rnd: Random, fine = true, snapped = 1, coarse = fals
         frond(root,angle+sign*(.5+.6*rnd())*(1.15-.6*u),reach*1.15,reach*.38,reach*(.75+.55*rnd()),light*(.6+.3*rnd()),j%3===0 ? .22 : .04)
       }
       if (phase<.12) continue
-      const wide = length*(.17+.08*phase), high = length*(.14+.07*rnd())
+      const wide = length*(.19+.09*phase), high = length*(.15+.07*rnd())
       load(at,angle,.16,.84,wide,high,light,phase)
       if (t<.75) for (const sign of [-1,1]) {
         const root = at(.36+.16*phase), turn = angle+sign*(.62+.25*rnd()), reach = length*(.46+.12*rnd()), drop = reach*(.5+.3*rnd())

@@ -3,12 +3,12 @@ import type { Context, Part } from '../core/types'
 import { Batch } from '../railway/batch.ts'
 import { annexLots, chapel, hall, marketLots, randomStream, streetLamps, townLots } from '../town/layout.ts'
 import { heightAt, railDistance } from '../environment/index.ts'
-import { bridgeDistance, channel, riverbank, serviceLights, shoreMesh, westHill } from './land.ts'
+import { bellPoint, bridgeDistance, channel, riverbank, serviceLights, shoreMesh, westHill } from './land.ts'
 import { bridgeCross, sampleTrack } from '../railway/route.ts'
 import { makePines, type Pine } from './pines.ts'
 import { elevation, harbor, waterside } from './harbor.ts'
 import { inletDistance } from '../coast.ts'
-import { fishRow, path, shelteredTrees, winterWalk } from './walk.ts'
+import { bellSteps, fishRow, path, shelteredTrees, winterWalk } from './walk.ts'
 import { lookout } from './lodge.ts'
 
 const snow = 0xe0ebfa, slate=0x253044, timber=0x482324
@@ -18,8 +18,11 @@ export const huts = [
   [77,317,.68,-.46],[-27,301,.61,.22],[3,302,.7,.5],
   [147,236,.69,-.45],[34,265,.56,-.19],
   [112.7,199.2,.59,-.48],[132,198,.65,-.22],[142.4,204,.8,-1.11],
-  [143.5,217,.8,-.23],[147.6,246,.56,-.22],[132,185,.61,-.33],
+  [143.5,217,.8,-.23],[147.6,246,.56,-.22],[144,189,.61,-.33],
   [-49,239,.6,.64],[-16,226,.73,-.2],[-61,282,.62,-.5],[-39,288,.66,.16],
+  [-69,183,.67,.28],[-55,182.5,.68,-.2],[-45,186.5,.57,.23],[-36,180.5,.67,.64],
+  [-20,183.5,.6,-.21],[-8,186,.59,.8],[-2,195,.62,.05],[-5,205.5,.5,.21],
+  [81,179.5,.65,-.4],[96,173.5,.54,-.62],[135,187.5,.65,-.3],
 ]
 
 // Cabin foundations extend into the drifts on the downhill side of each site.
@@ -104,7 +107,7 @@ export function grove(seed:number) {
     if (x>125 && (x-125)/59 > rng()-.23*Math.sin(z/15)) continue
     const y=riverbank(x,z), bridge=bridgeDistance(x,z)
     if(y<-.45 || y<heightAt(x,z,seed)-.6 || bridge<6) continue
-    if(x>99 && x<131 && z>169 && z<200) continue
+    if(x>99 && x<144 && z>160 && z<200) continue
     if(z>253 && x>40 && x<143 && bridge<15) continue
     if(z<280&&x<0&&z>246&&Math.abs(z-257-.21*x)<3) continue
     if(huts.some(([hx,hz,size])=>Math.hypot(x-hx,z-hz)<7*size)) continue
@@ -117,6 +120,19 @@ export function grove(seed:number) {
     if (h>4 && railDistance(x,z)>.37*h+3.6) trees.push({x,y,z,h})
   }
   const point=shelteredTrees(seed,huts)
+  // Salt and wind keep these shallows open. Twisted trees sit in the lee
+  // of the two high points and fall away towards the berths at the tips.
+  const coastal=randomStream(seed+251)
+  for(let i=0;i<1450;i++) {
+    const east=i<500, x=east?66+56*coastal():-81+98*coastal(),z=164+51*coastal()
+    const y=riverbank(x,z)
+    if(y<-.1 || y>17.7 || Math.abs(y-riverbank(x+.6,z-.81))>2.5)continue
+    if(east && (x>100 || z>196) || !east && z>209)continue
+    if(huts.some(([hx,hz,s])=>Math.hypot(x-hx,z-hz)<7.5*s))continue
+    if(trees.some(t=>Math.hypot(x-t.x,z-t.z)<2.63) || point.some(t=>Math.hypot(x-t.x,z-t.z)<2.83))continue
+    const h=Math.min(3.4+coastal()**1.68*14,(east?25:24)-y)
+    trees.push({x,y,z,h})
+  }
   // Low stands follow the stepped bank. Cap the exposed crowns below the
   // rail head and leave a gap around the tall fir on the brow of the spur.
   const young:Pine[]=[]
@@ -133,6 +149,7 @@ export function grove(seed:number) {
   }
   return [...trees.filter(p=>!serviceLights.some(({x,z})=>Math.hypot(x-p.x,z-p.z)<2.4) &&
     !path.some(([x,z])=>Math.hypot(x-p.x,z-p.z)<4) &&
+    !bellSteps.some(([x,z])=>Math.hypot(x-p.x,z-p.z)<4) &&
     !(p.x>90 && p.x<129 && p.z>187 && p.z<220 && p.h>9) &&
     !point.some(t=>Math.hypot(p.x-t.x,p.z-t.z)<3.2)),...point,...young]
 }
@@ -297,7 +314,7 @@ function snowRocks(seed:number) {
 // right-hand silhouette as the shot sweeps from the carriages to the cab.
 function chapelOnPoint(b: Batch, windows:number[]) {
   const wall=0xb59675, brass=0xce9953, window=0xffcd83
-  const x=114,z=185,base=riverbank(x,z)
+  const {x,z}=bellPoint,base=riverbank(x,z)
   const y=base+.7
   b.box(0x67636c,x,y-4,z,22,8,15)
   b.box(snow,x,y,z,22,.35,15)
@@ -305,7 +322,15 @@ function chapelOnPoint(b: Batch, windows:number[]) {
   b.box(0x6c5c56,x+2,y+.62,z,15.3,1.04,10.3)
   for(const s of [-1,1]) {
     b.box(slate,x+2,y+10.25,z+s*2.85,8.1,.59,16.4,Math.PI/2,s*.76)
-    b.box(snow,x+2,y+10.64,z+s*2.85,8.28,.37,16.45,Math.PI/2,s*.76)
+    // The wind strips courses of snow off the slate as it crests the nave.
+    for(let i=0;i<21;i++) {
+      const ridge=.23*Math.sin(i*.67)+.15*Math.cos(i*1.58)
+      const length=6.64+ridge+.68*Math.sin(i*.38+s)
+      const lift=.5*(8.28-length)
+      const tint=[0x8594ab,0x9aadc5,0xb2bdd0,0xa2b1c7][Math.floor(i*.41+1+s)%4]
+      b.box(tint,x+2+(i-10)*.778,y+10.61+.69*lift+.035*ridge,z+s*(2.85-.725*lift),length,.26,.79,Math.PI/2,s*.76)
+      b.box(0x5a6779,x+2+(i-10)*.778,y+10.55,z+s*2.86,8.2,.065,.05,Math.PI/2,s*.76)
+    }
     b.box(timber,x+2,y+7.49,z+s*5.67,16.39,.25,.23)
     for(let i=-1;i<=2;i++) {
       const px=x+2+3.4*i
@@ -343,14 +368,14 @@ function chapelOnPoint(b: Batch, windows:number[]) {
   // Narrow standing seams catch snow on the north-west side of the cupola.
   for(let i=0;i<12;i++) {
     const a=i*Math.PI/6, dx=Math.cos(a),dz=-Math.sin(a)
-    b.box(i%3?0x243143:0x304453,tx+dx*1.66,y+20.82,z+dz*1.66,.42,11.23,1.94,a,.298)
-    b.box(i>1&&i<8?0xbccbdd:0x6c6d6b,tx+dx*1.9,y+20.81,z+dz*1.9,.11,11.17,.12,a,.298)
+    b.box(i%3?0x243143:0x304453,tx+dx*1.66,y+22.1,z+dz*1.66,.42,13.77,1.94,a,.244)
+    b.box(i>1&&i<8?0xbccbdd:0x6c6d6b,tx+dx*1.9,y+22.09,z+dz*1.9,.11,13.76,.12,a,.244)
     const frost=.22+.41*(1+Math.cos(2.1*i))
     b.box(snow,tx+dx*(3.4-.12*frost),y+15.98+frost*.45,z+dz*(3.4-.12*frost),.27,.6+frost,1.62,a,.298)
   }
-  b.cyl(brass,tx,y+27.08,z,.117,3.01)
-  b.oval(brass,tx,y+26.51,z,.37,.4,.37)
-  b.box(brass,tx,y+27.79,z,1.44,.14,.16)
+  b.cyl(brass,tx,y+29.6,z,.117,3.01)
+  b.oval(brass,tx,y+29.05,z,.37,.4,.37)
+  b.box(brass,tx,y+30.3,z,1.44,.14,.16)
   b.box(timber,tx,y+1.88,z+3.3,2.76,3.71,.44)
   b.box(0x86442a,tx,y+1.67,z+3.54,2.17,3.07,.19)
   b.box(timber,tx,y+1.65,z+3.67,.08,3.01,.08)

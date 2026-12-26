@@ -61,8 +61,10 @@ function silhouette(style: number, tip: Point, knit: boolean) {
     g.computeVertexNormals();
     m.add(g, color);
   }
-  strip(leather, 0, .14, .31, .124);
-  strip(coat, .31, .24, .714, .211);
+  const long = style === 1 || style === 3 || style === 6;
+  const hem = long ? .24 : .33;
+  strip(leather, 0, .14, hem, .124);
+  strip(coat, hem, long ? .257 : .204, .714, knit ? .236 : .204);
   strip(scarf, .714, .19, .783, .184);
   strip(face, .783, .148, .983, .185);
   strip(style === 5 || style === 2 ? cap : scarf, .983, .215, 1.04, .214);
@@ -340,8 +342,11 @@ export function crowd(root: T.Group, seed: number, material: T.Material) {
     };
   });
   const dyes = people.map(p => {
-    const shade = .88 + .31 * Math.sin(p.phase + p.tempo);
-    return new T.Color(shade * (1 + .26 * Math.cos(p.phase)), shade, shade * (1 + .35 * Math.sin(p.phase)));
+    // Faces turned away from the fir fall into blue shade. Break up the
+    // identical bright cap bands on the distant, camera-facing silhouettes.
+    const towardTree = .5 + .5 * Math.cos(p.yaw - Math.atan2(-p.x, -p.z));
+    const shade = (.8 + .3 * Math.sin(p.phase + p.tempo)) * (.6 + .57 * towardTree);
+    return new T.Color(shade * (.96 + .33 * Math.cos(p.phase)), shade, shade * (1.18 + .43 * Math.sin(p.phase)));
   });
   const batches = Array.from({ length: wardrobes }, (_, style) => {
     const capacity = people.filter(p => p.style === style).length;

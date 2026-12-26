@@ -3,12 +3,15 @@ import { Batch, Frame, TownKit, openBox, texture, winterRoof } from './batches.t
 import { physical } from './finish.ts'
 import type { Contact } from './fir.ts'
 import { annexLots, clearOfInlet, marketLots, randomStream, streetLamps, townLots } from './layout.ts'
+import { northLanterns, northTerraces } from './district.ts'
 import { Winter } from './winter.ts'
 
 const snow = 0xf1f6ff, oak = 0x4e3028, slate = 0x29364b, brass = 0xeeb65b
 const stucco = [0xa98a6c, 0x8f6650, 0x78443a, 0x85827d, 0x846a52, 0xa6967f, 0x46595a, 0x5b3d34, 0x6b3d34]
 const shutters = [0x7a2427, 0x255345, 0x52413b, 0x274257]
 const glass = [0xffb460, 0xffcf81, 0xffe3ad, 0xf68742, 0xec9d5b, 0xffc070, 0xe18a47]
+const farWalls = [0x6b5646, 0x57413a, 0x4d3330, 0x5b5b60, 0x3d4a50, 0x6d3a31]
+const farRoofs = [0x8b99b0, 0xa9b6ca, 0xbcc8da, 0x6f7d93]
 // A hall lamp behind a closed door, a banked stove, a nearly drawn curtain.
 const embers = [0x7d4326, 0x6b3c28, 0x8a5130, 0x59352a]
 const roofTints = [0x8494af, 0xa3b1c8, 0xb8c5d9, 0xcbd4e6, 0x73839a, 0x66758c]
@@ -33,14 +36,16 @@ function litRooms() {
   const material = new T.MeshBasicMaterial({ map: sash() })
   material.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 room;\nvarying vec2 home;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 room;\nvarying vec2 home;\nvarying float shore;\nvarying float west;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec3 seat = instanceMatrix[3].xyz;
         room = fract(sin(vec2(dot(seat, vec3(12.99, 78.23, 37.72)), dot(seat, vec3(39.35, 11.14, 83.16)))) * 4375.5);
         // Households share a mood over about a plot; the square is busiest.
+        shore = step(seat.z, -150.0);
+        west = (1.0 - smoothstep(-80.0, -50.0, seat.x)) * smoothstep(-5.0, 20.0, seat.z) * (0.4 + 0.6 * step(0.35, room.x));
         home = vec2(0.5 + 0.5 * sin(seat.x * 0.31 + 2.0 * sin(seat.z * 0.23)), 1.0 - smoothstep(60.0, 112.0, length(seat.xz)));`)
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 room;\nvarying vec2 home;')
+      .replace('#include <common>', '#include <common>\nvarying vec2 room;\nvarying vec2 home;\nvarying float shore;\nvarying float west;')
       .replace('#include <color_fragment>', `#include <color_fragment>
         vec2 texels = fwidth(vMapUv) * vec2(64.0, 96.0);
         float far = smoothstep(3.0, 16.0, max(texels.x, texels.y));
@@ -55,8 +60,12 @@ function litRooms() {
         float rare = smoothstep(0.86, 0.9, room.y);
         vec3 fire = mix(vec3(1.0, 0.66, 0.42), vec3(1.0, 1.08, 1.05), smoothstep(0.25, 0.75, home.x * 0.55 + room.x * 0.45));
         fire = mix(fire, vec3(0.86, 1.12, 1.75), rare);
-        float quiet = 0.42 + 0.5 * home.x * room.y + 0.75 * room.x * room.x * room.x + 0.25 * rare;
+        float quiet = 0.56 + 0.5 * home.x * room.y + 0.75 * room.x * room.x * room.x + 0.25 * rare;
         vec3 mood = mix(fire * quiet, vec3(1.12, 1.16, 1.12), home.y);
+        // The crowded quarter below the clock hall keeps more of its lamps up.
+        mood = mix(mood, vec3(1.5, 1.42, 1.2), west * 0.85);
+        // The far shore is seen through half a kilometre of haze.
+        mood = mix(mood, vec3(1.5, 1.45, 1.3) + 1.6 * room.x, shore);
         diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(close), distant * hue, far) * mood, lit);`)
   }
   return material
@@ -170,7 +179,7 @@ function cottage(kit: TownKit, lot: ReturnType<typeof annexLots>[number], gables
   const w = Math.min(lot.halfX, lot.halfZ) * 2 - 1.1, d = Math.max(lot.halfX, lot.halfZ) * 2 - 1.1
   const h = random() < 0.4 ? 4.9 + random() * 0.8 : 2.6 + random() * 0.8, rise = w * (0.48 + random() * 0.4)
   const wall = stucco[Math.floor(random() * stucco.length)], tint = roofTints[Math.floor(random() * roofTints.length)]
-  const dark = random() < 0.2 ? 0.8 : 0.24
+  const dark = random() < 0.17 ? 0.75 : 0.2
   winter.foundation(f, w, d, false)
   f.put(random() < 0.35 ? bricks : kit.boxes, wall, 0, h / 2, 0, w, h, d)
   slabRoof(f, gables, w, d, h, rise, wall, tint)
@@ -186,7 +195,11 @@ function cottage(kit: TownKit, lot: ReturnType<typeof annexLots>[number], gables
     }
     windowPane(face.at(0, 0, d / 2), panes, 0, h + rise * 0.3, 0.6, 0.8, random, false, dark)
   }
-  if (dark < 0.8) winter.spill(f, 0, d / 2 + 0.6, 6, 6, 0xb06a30)
+  if (dark < 0.8) {
+    winter.spill(f, 0, d / 2 + 0.6, 6, 6, 0xb06a30)
+    // Door lanterns on both ends carry the lit lanes into the crowded blocks.
+    for (const side of [-1, 1]) f.light(w * 0.1, 2.35, side * (d / 2 + 0.3), 2.6)
+  }
 }
 
 // A tall cross-gable breaks the eaves of selected houses: jettied timber,
@@ -821,6 +834,50 @@ function streetLamp(f: Frame, bright: number, winter: Winter) {
   winter.spill(f, 0, 0, 15 + bright * 9, 12 + bright * 5, bright > 0.7 ? 0xff9c48 : 0xb06a30)
 }
 
+// One small house of the far shore: a stone basement down to the real ground,
+// timber above it and at most one side gable.
+function farHouse(kit: TownKit, lot: ReturnType<typeof northTerraces>[number], gables: Batch, panes: Batch,
+                  random: () => number) {
+  const f = new Frame(kit, lot.x, lot.floor, lot.z, lot.yaw), { w, d } = lot
+  const h = random() < 0.45 ? 4.7 + random() * 0.9 : 2.7 + random() * 0.8, rise = w * (0.5 + random() * 0.42)
+  const wall = farWalls[Math.floor(random() * farWalls.length)], tint = farRoofs[Math.floor(random() * farRoofs.length)]
+  const base = lot.floor - lot.foot
+  f.box(0x3b3f4a, 0, -base / 2 + 0.05, 0, w + 0.3, base + 0.1, d + 0.3)
+  f.box(wall, 0, h / 2, 0, w, h, d)
+  slabRoof(f, gables, w, d, h, rise, wall, tint)
+  if (w > 4.8 && random() < 0.45) slabRoof(f.at(0, 0, (random() - 0.5) * d * 0.35, Math.PI / 2), gables, d * 0.4, w + 0.5, h * 0.86, rise * 0.68, wall, tint)
+  if (random() < 0.6) f.box(0x4d3230, w * 0.2, h + rise * 0.75, d * 0.2, 0.46, rise + 0.5, 0.46)
+  const dark = random() < 0.12 ? 0.8 : 0.12
+  // Rooms look over the water and the lane; the uphill wall is in the bank.
+  // Each front carries a few pinpoints, which stay legible through the mist.
+  for (const yaw of [0, Math.PI / 2, -Math.PI / 2, Math.PI]) {
+    const towards = Math.cos(lot.yaw + yaw)
+    if (towards < -0.5) continue
+    const end = yaw === 0 || yaw === Math.PI, face = f.at(0, 0, 0, yaw).at(0, 0, (end ? d : w) / 2)
+    const first = towards > 0.5 && base > 3.2 ? -1.1 : 1.3
+    for (let y = first; y < h; y += 2.35) for (const side of [-1, 1]) {
+      const across = side * (end ? w : d) * 0.23
+      windowPane(face.at(0, 0, y < 0 ? 0.12 : 0), panes, across, y, 0.8, 1.15, random, false, dark)
+      if (towards > 0.5 && dark < 0.5 && random() < 0.45) face.light(across, y, 0.35, 1.5 + random() * 1.5)
+    }
+  }
+}
+
+// The far shore repeats the town in miniature, in quieter snow and timber.
+function farShore(kit: TownKit, seed: number, gables: Batch, panes: Batch) {
+  const random = randomStream(seed + 2411)
+  const lots = northTerraces(seed)
+  for (const { x, y, z } of northLanterns(seed, lots)) {
+    kit.boxes.add(0x1d2126, x, y + 1.3, z, 0.14, 3.4, 0.14)
+    kit.light(x, y + 3.1, z, 3 + random())
+  }
+  for (const lot of lots) {
+    farHouse(kit, lot, gables, panes, random)
+    // Some doors keep a lantern. It hangs on the wall, never over open water.
+    if (random() < 0.42) new Frame(kit, lot.x, lot.floor, lot.z, lot.yaw).light(lot.w * 0.42, 2.1, lot.d / 2 + 0.25, 3.4)
+  }
+}
+
 // Trodden snow glows round the foot of the fir, in front of the stalls and up
 // the lanes that lead in. Pools thin out with distance and stop at the canal.
 function approach(kit: TownKit, winter: Winter) {
@@ -828,14 +885,16 @@ function approach(kit: TownKit, winter: Winter) {
   function pool(x: number, z: number, w: number, d: number, color: number) {
     if (clearOfInlet({ x, z, halfX: w / 2, halfZ: d / 2 })) winter.spill(ground, x, z, w, d, color)
   }
-  // Wide, faint and heavily overlapped: the fir's own light has no hot spots.
-  for (let i = 0; i < 18; i++) {
-    const a = i * Math.PI / 9, r = 20 + Math.sin(i * 3)
-    pool(Math.sin(a) * r, Math.cos(a) * r, 30, 30, 0x5c3a1c)
+  // The fir's own light falls in a few broken patches, not a ring: gaps between
+  // the limbs leave blue snow right up to the trunk.
+  for (let i = 0; i < 9; i++) {
+    const a = i * 2.4 + 0.5 * Math.sin(i * 5), r = 17 + 7 * Math.abs(Math.sin(i * 3.7))
+    pool(Math.sin(a) * r, Math.cos(a) * r, 13 + 8 * Math.abs(Math.sin(i * 1.9)), 12 + 7 * Math.abs(Math.cos(i * 2.7)), 0x6b421f)
   }
   for (let i = 0; i < 26; i++) {
     const a = i * Math.PI / 13 + 0.12 * Math.sin(i * 7), r = 53 + 2.5 * Math.sin(i * 4)
-    pool(Math.sin(a) * r, Math.cos(a) * r, 20 + 5 * Math.sin(i * 2.3), 19, i % 3 ? 0xb87032 : 0xe08c40)
+    if (i % 4 === 3) continue
+    pool(Math.sin(a) * r, Math.cos(a) * r, 17 + 6 * Math.sin(i * 2.3), 15 + 4 * Math.cos(i * 1.7), i % 3 ? 0x7d4a22 : 0xc87a38)
   }
   for (const side of [-1, 1]) for (const end of [-1, 1]) for (let r = 58; r < 112; r += 8.5) {
     const fade = 1 - (r - 58) / 75
@@ -870,6 +929,7 @@ export function oldTown(kit: TownKit, seed: number, contacts: Contact[] = []) {
   for (const { x, z, bright } of streetLamps(houses, seed)) {
     streetLamp(new Frame(kit, x, 0, z, Math.abs(Math.abs(x) - 24) < 4 ? Math.PI / 2 : 0), bright, winter)
   }
+  farShore(kit, seed, gables, panes)
   approach(kit, winter)
   const awning = canopy(kit)
   for (const [i, stall] of marketLots(houses).entries()) {

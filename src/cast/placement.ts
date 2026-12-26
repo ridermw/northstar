@@ -22,18 +22,34 @@ function available(x: number, z: number) {
     (x < -4.5 || x > 17.5 || z < 24 || z > 32.5);
 }
 
-// Irregular open pockets cut through the gathering, rather than thinning every
-// part of the square equally. A few pairs stand in the gaps between groups.
-function gathering(x: number, z: number) {
-  const groups = Math.sin(.38 * x + 1.2 * Math.sin(.51 * z)) +
-    Math.cos(.46 * z + 1.6 * Math.cos(.37 * x)) + .66 * Math.sin(.67 * z - .4 * x);
-  // The crowd thins unevenly at the aisle and opens into small knots near Santa.
-  const edge = Math.max(0, 6 - Math.min(Math.abs(x), Math.abs(z)));
-  const court = Math.max(0, 1 - Math.hypot(x / 22, (z - 28) / 14));
-  return groups - edge * (.38 + .32 * Math.sin(x + z)) - 1.4 * court + .28 * Math.sin(1.57 * x + 1.12 * z);
+// Neighbouring households share a patch of snow without following a wave
+// around the tree. Sample the same seeded field at two different scales.
+function patchiness(seed: number) {
+  const samples = new Float32Array(64 * 64);
+  let state = seed ^ 0x8b113;
+  for (let i = 0; i < samples.length; i++) {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    samples[i] = state / 2147483648 - 1;
+  }
+  function field(x: number, z: number) {
+    const u = Math.floor(x), v = Math.floor(z);
+    const k = u + 32 + (v + 32) * 64;
+    const a = x - u, b = z - v;
+    return (samples[k] * (1 - a) + samples[k + 1] * a) * (1 - b) +
+      (samples[k + 64] * (1 - a) + samples[k + 65] * a) * b;
+  }
+  return (x: number, z: number) => {
+    const groups = field(x * .14 + z * .05, z * .14 - x * .05) + .75 * field(z * .33 + 11, x * .33 - 9);
+    const radius = Math.sqrt(x * x + z * z);
+    const fringe = Math.max(0, radius - 44, 24 - radius);
+    const lane = Math.max(0, 5.9 - Math.min(Math.abs(x), Math.abs(z)));
+    const court = Math.max(0, 1 - Math.hypot((x + 1) / 20, (z - 28) / 13));
+    return groups - .115 * fringe - .19 * lane - 1.64 * court;
+  };
 }
 
 export function spectators(seed: number): Spectator[] {
+  const gathering = patchiness(seed);
   let state = seed ^ 0xa1b2d;
   function random() {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
@@ -81,7 +97,7 @@ export function spectators(seed: number): Spectator[] {
 
   // Nucleate small conversations, then grow the busy patches from their edges.
   // Shrink the pockets only if the seed cannot accommodate all the spectators.
-  for (const threshold of [-.45, -.7, -1, -1.5, -3]) {
+  for (const threshold of [-.41, -.54, -.67, -.91, -2]) {
     for (let n = 0; n < 1700 && people.length < population; n++) {
       const x = random() * 100 - 50, z = random() * 100 - 50;
       if (gathering(x, z) < threshold && random() > .055) continue;

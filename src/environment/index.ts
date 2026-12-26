@@ -2,7 +2,8 @@ import * as THREE from 'three'
 import type { Context, Part } from '../core/types'
 import { surface } from '../materials.ts'
 import { canal, inletDistance } from '../coast.ts'
-import { riverbank } from '../valley/land.ts'
+import { bellPoint, riverbank } from '../valley/land.ts'
+import { cornice, windwardFirs } from '../valley/cornice.ts'
 import { docks, elevation, landing, quayEdge, waterside } from '../valley/harbor.ts'
 import { fishRow } from '../valley/walk.ts'
 import { boughAtlas, snowySpruce } from './boughs.ts'
@@ -75,7 +76,7 @@ function overlook(x: number, z: number, seed: number) {
   const wander = .15*(noise(x/19,z/17,seed)-.5) + .06*(noise(x/7,z/8,seed)-.5)
   const ridge = Math.max(36*fade(1,.26,left+wander), 25*fade(1,.24,right+wander))
   const edge = Math.min(452-z,z-288,x+132,122-x)
-  return Math.max(ridge,drift(x,z,seed),snowbank(x,z,seed)+12)*fade(0,10,edge)-12
+  return Math.max(ridge,drift(x,z,seed),cornice(x,z)+12)*fade(0,10,edge)-12
 }
 
 // Wind slab breaks into short scarps that face the valley.
@@ -123,28 +124,12 @@ function drift(x: number, z: number, seed: number) {
   return fade(1,.36,reach)*(63-.42*Math.max(0,along)+ledge+pillows-cut+heap)
 }
 
-// Deep, rounded drifts close the bottom of the opening frame ahead of the pier
-// footings: x, z, crest and radius. The saddles between them stay in shade.
-const banks = [[51,377.5,62,8],[56.4,373,61.5,7],[60.6,368.6,60.6,6.2],[65,368.8,57.6,6.4],[68.6,365.6,55.4,5.6],[72.8,367,54.6,6.2],[76.6,366.4,51.6,6]]
-function snowbank(x: number, z: number, seed: number) {
-  if (x<20 || x>108 || z<335 || z>409) return -99
-  const roll = 2.2*(noise(x/5.5,z/5.5,seed+91)-.5)+1.1*(noise(x/2.1,z/2.1,seed+92)-.5)+1.5*(facet(x/4.1,z/4.1,seed+93)-.5)
-  let sum = 0
-  for (const [bx,bz,top,radius] of banks) {
-    const d2 = ((x-bx)**2+(z-bz)**2)/(radius*radius)
-    // Blend the crests smoothly, so the wind has left no seams between them.
-    // Past the skirt the drift falls away below the natural slope.
-    sum += Math.exp((top-15*d2/(1+.35*d2)-5*Math.max(0,d2-3)-60)*.9)
-  }
-  return 60+Math.log(sum+1e-40)/.9+roll
-}
-
 // Compass bearing from the tree in degrees, distance, summit height, ridge
 // heading, ridge length and steepness. Each massif is a chain of flat-sided
 // horns stepping down its ridge, so near and far ranges slide past each other.
 const massifs = [
   // The western wall leans down towards town behind a dark, nearer shoulder.
-  [-62,1210,206,96,300,.8],[-45,1240,186,84,430,.78],[-37,840,92,64,330,.36],[-58,800,96,40,220,.4],
+  [-62,1210,206,96,300,.8],[-45,1240,186,84,430,.78],[-37,860,62,64,330,.3],[-58,810,74,40,220,.34],
   // Broken summits either side of the glacier at the head of the fjord.
   [-29,1500,190,118,290,.72],[-20.5,1330,116,74,150,.66],[-18,1660,170,300,200,.76],
   [-4,1510,112,62,170,.66],[5,1690,176,112,260,.66],[14,1500,128,128,180,.72],
@@ -161,8 +146,8 @@ const massifs = [
 type Crest = {r:number;sway:number;front:number;back:number;line:number[][]}
 const crests: Crest[] = [
   // Bare foothills form a dark shelf along the head of the fjord.
-  {r:1235,sway:52,front:.34,back:.5,line:[[-90,70],[-66,88],[-52,60],[-43,82],[-36,30],[-30,72],[-24,66],[-19,14],[-14,54],
-    [-9,62],[-4,8],[2,44],[6,58],[10,10],[16,30],[20,74],[25,60],[29,12],[35,56],[40,88],[46,40],[60,84],[75,66],[90,82]]},
+  {r:1235,sway:52,front:.34,back:.5,line:[[-90,70],[-66,88],[-52,60],[-43,70],[-36,34],[-30,52],[-24,40],[-19,12],[-14,26],
+    [-9,34],[-4,8],[2,22],[6,30],[10,8],[16,18],[20,42],[25,36],[29,12],[35,40],[40,64],[46,34],[60,84],[75,66],[90,82]]},
   // The main wall runs behind it, unbroken from the western massif to the east.
   {r:1600,sway:74,front:.5,back:.6,line:[[-90,150],[-70,120],[-57,148],[-48,108],[-39,139],[-34,84],[-27,124],[-23,74],
     [-18,118],[-13,72],[-10,66],[-7,82],[-3,84],[1,60],[7,120],[11,88],[17,74],[20,96],[26,150],[31,92],[38,112],[45,155],[56,112],[70,150],[90,130]]},
@@ -223,17 +208,16 @@ function facet(x: number, z: number, seed: number) {
   return u>v ? a+(hash(i+1,j,seed)-a)*(u-v)+(c-a)*v : a+(hash(i,j+1,seed)-a)*(v-u)+(c-a)*u
 }
 
-// Low wooded skerries break the far shoreline of the arm behind town:
-// x, z, half length, half width and height.
-const skerries = [[150,-790,46,30,17],[205,-800,30,22,9],[292,-742,58,34,24],[350,-770,40,30,14],[90,-830,40,26,12],[420,-690,52,36,20],[248,-905,70,34,15],[395,-880,60,36,21]]
+// One wooded headland closes the far water on the right: x, z, half length, half width and height.
+const headland = [[132,-702,24,13,3],[172,-712,40,20,8],[218,-728,54,30,26],[276,-748,66,42,46],[350,-772,84,52,64],[446,-772,84,60,54],[-46,-838,34,13,5],[-8,-846,24,10,3]]
 function skerry(x: number, z: number, seed: number) {
-  if (x<40 || x>480 || z<-945 || z>-645) return -12
+  if (x< -100 || x>560 || z<-860 || z>-630) return -12
   let top = -12
-  for (const [cx,cz,long,wide,high] of skerries) {
-    const reach = Math.hypot((x-cx)/long,(z-cz)/wide)+.4*(noise(x/19,z/19,seed+81)-.5)
-    if (reach<1) top = Math.max(top,mix(high,-12,smooth(Math.max(0,reach)**1.3)))
+  for (const [cx,cz,long,wide,high] of headland) {
+    const reach = Math.hypot((x-cx)/long,(z-cz)/wide)+.34*(noise(x/21,z/21,seed+81)-.5)
+    if (reach<1.25) top = Math.max(top,mix(high,-12,smooth(Math.max(0,reach/1.25)**1.15)))
   }
-  return top>-11 ? top+9*(facet(x/15,z/15,seed+82)-.5)*fade(-9,4,top) : top
+  return top>-11 ? top+7*(facet(x/15,z/15,seed+82)-.5)*fade(-7,12,top) : top
 }
 
 function mountains(x: number, z: number, seed: number) {
@@ -248,7 +232,7 @@ function alps(x: number, z: number, seed: number) {
   const radial = r + warp*91 + (noise(x/76,z/76,seed)-.5)*16
   const channel = fade(0, 165, z)*fade(545, 340, z)
   // An arm of the fjord runs north-east behind town, up to the glacier snouts.
-  const arm = fade(-.27,-.1,nx)*fade(.8,.62,nx)*fade(.05,-.25,nz)
+  const arm = fade(-.5,-.34,nx+.09*(noise(x/85,z/85,seed+84)-.5))*fade(.8,.62,nx)*fade(.05,-.25,nz)
   const rise = fade(mix(459,985,arm), mix(680,1120,arm), radial)*mix(1, fade(665, 825, r), channel)
   if (!rise) return -12
 
@@ -275,7 +259,8 @@ function alps(x: number, z: number, seed: number) {
     const bearing = Math.atan2(px,-pz)*360/tau, distance = Math.hypot(px,pz)
     for (const {r:middle,sway,front,back,line} of crests) {
       const offset = distance-middle-sway*Math.sin(bearing*.21+middle)
-      const drop = offset<0 ? -front*offset : back*offset
+      // Ice has rounded the crest, so each side eases away from it.
+      const eased = Math.hypot(offset,34)-34, drop = offset<0 ? front*eased : back*eased
       rock = Math.max(rock,mix(-99,crest(bearing,line)-drop,fade(.1,-.1,nz)))
     }
   }
@@ -284,7 +269,7 @@ function alps(x: number, z: number, seed: number) {
     rock = Math.max(rock,mix(h0,h1,t**.8)-slope*Math.hypot(px-sx-dx*t,pz-sz-dz*t))
   }
   if (rock>height-12) {
-    const chipped = 21*(facet(x/64,z/64,seed+31)-.5) + 13*(facet(x/27,z/27,seed+32)-.5)
+    const chipped = 13*(facet(x/64,z/64,seed+31)-.5) + 13*(noise(x/47,z/47,seed+33)-.5) + 8*(facet(x/27,z/27,seed+32)-.5)
     rock += chipped*fade(0,45,rock-height)
     height = Math.max(height,rock)
   }
@@ -296,7 +281,7 @@ export function heightAt(x: number, z: number, seed = 1225) {
   let y = sea
   if (Math.abs(x)<222 && Math.abs(z+5)<152) y = Math.max(y, shore(x,z,seed))
   if (z>165 && z<340) y = Math.max(y, bank(x,z,seed))
-  return Math.max(y, overlook(x,z,seed), mountains(x,z,seed))
+  return Math.max(y, overlook(x,z,seed), promontory(x,z,seed), mountains(x,z,seed))
 }
 
 function geometry(xyz: number[], colors: number[], indices: number[]) {
@@ -550,7 +535,7 @@ function ranges(seed: number, quality: Quality) {
         vec3 face = normalize(cross(dFdx(world),dFdy(world)));
         float r = length(world.xz);
         float alpine = smoothstep(710.,940.,r);
-        vec3 n = normalize(mix(slope,face,.45+.35*alpine));
+        vec3 n = normalize(mix(slope,face,.45-.2*alpine));
         // Cut couloirs and buttresses finer than the mesh. The relief is fixed
         // to the rock, and fades out before it can shimmer in the distance.
         vec2 q = world.xz*.021 + world.y*vec2(.012,-.017);
@@ -587,16 +572,17 @@ function ranges(seed: number, quality: Quality) {
         // Nearer shoulders fall into shade. Each range behind them is paler.
         // The apron behind the open water takes the deepest shade.
         float east = smoothstep(-420.,60.,world.x);
-        col *= mix(.5,1.,smoothstep(780.,1180.,r+130.*(drift-.5))) * mix(mix(.86,.72,east),1.,smoothstep(1230.,1470.,r));
+        col *= mix(.76,1.,smoothstep(780.,1180.,r+130.*(drift-.5))) * mix(mix(.86,.72,east),1.,smoothstep(1230.,1470.,r));
         float behind = smoothstep(1180.,1460.,r);
         // Three planes of air: shoulders, the main wall, then the pale back range.
         float away = length(world-cameraPosition);
-        float haze = .03 + .05*alpine + .22*smoothstep(1480.,1740.,away) + .22*smoothstep(1880.,2160.,away);
+        float haze = .03 + .1*alpine + .22*smoothstep(1480.,1740.,away) + .22*smoothstep(1880.,2160.,away);
         haze += mist*(.4+drift)*alpine*mix(.12,.24,behind);
         // Thin fog lies along the far shore, so the waterline has no hard edge.
         float bank = (1.-smoothstep(-8.,14.+22.*drift,world.y))*smoothstep(860.,1010.,r)*(1.-smoothstep(-300.,0.,world.z));
         col = mix(col,vec3(.235,.315,.445),haze);
-        col = mix(col,vec3(.205,.28,.395),.8*bank);
+        // Moonlit vapour gathers in pools along the shore and leaves dark points between.
+        col = mix(col,mix(vec3(.19,.26,.37),vec3(.31,.405,.535),smoothstep(.35,.7,grain(world.xz*.011+9.))),.8*bank);
         gl_FragColor = vec4(pow(col,vec3(2.2)),1.);
         #include <colorspace_fragment>
       }`,
@@ -694,13 +680,16 @@ export function railDistance(x: number, z: number) {
   return nearest
 }
 
-const crowns = [[66,374.4,65.4,15,1.15],[70.6,371.6,60.4,12,1.25],[62.6,383,68.5,16,1.1]]
+// Loaded firs on the slope under the camera: x, z, summit and spread. Their
+// limbs overlap along the lower left and stop well short of the bridge landing.
+const crowns = [[66.2,384,68.2,1.35],[69.6,380.2,66,1.3],[73.4,378.2,63.6,1.25],[65.4,376.6,65.4,1.05],
+  [70.4,373.4,60.6,1.05],[75.4,372.6,57.2,.95],[66.6,369.4,59.6,.85],[60.6,375,65.8,.95]]
 
 const bankFirs = [[69.4,363.2,5.4],[72.4,364.4,3.6],[75,363.6,5],[78,364.6,3.4],[66.4,365.4,3.2],[73.6,369.4,3],[69,369.6,3.8],[79.6,368.4,4.2]]
 
 function forest(seed: number, quality: Quality) {
   const rnd = randomStream(seed+13)
-  const trees = [0,1,2,3,4,5,6].map(() => [] as THREE.Matrix4[])
+  const trees = [0,1,2,3,4,5,6,7].map(() => [] as THREE.Matrix4[])
   const tree = new THREE.Object3D()
   function plant(x: number, y: number, z: number, h: number, detail: number) {
     const width = h*(.71+.48*rnd())
@@ -737,18 +726,30 @@ function forest(seed: number, quality: Quality) {
   }
   // A separate stream leaves every other tree where it was.
   const wood = randomStream(seed+83)
-  for (let i=0; i<1500; i++) {
-    const x = 50+420*wood(), z = -935+285*wood(), y = skerry(x,z,seed), h = 8+11*wood(), turn = tau*wood()
-    if (y<-6.5 || y<alps(x,z,seed) || wood()<.18) continue
+  for (let i=0; i<4200; i++) {
+    const far = i>=1800, angle = mix(-.52,.72,wood()), r = 985+215*wood()**1.4
+    const x = far ? r*Math.sin(angle) : 120+440*wood(), z = far ? -r*Math.cos(angle) : -850+200*wood()
+    const y = mountains(x,z,seed), h = (far ? 9 : 7)+11*wood(), turn = tau*wood()
+    // Stands gather in the hollows and leave snow on the open knolls.
+    if (y<(far ? -3 : 1) || y>64 || wood()>2.6*noise(x/46,z/40,seed+85)-.55) continue
     tree.position.set(x,y-.5,z)
     tree.scale.set(.85*h,h,.85*h)
     tree.rotation.set(0,turn,0)
     tree.updateMatrix()
     trees[0].push(tree.matrix.clone())
   }
+  for (let i=0; i<90; i++) {
+    const x = 164+70*wood(), z = -212+36*wood(), y = promontory(x,z,seed), h = 6+8*wood(), turn = tau*wood()
+    if (y<-1 || z> -194 || railDistance(x,z)<14) continue
+    tree.position.set(x,y-.4,z)
+    tree.scale.set(.8*h,h,.8*h)
+    tree.rotation.set(0,turn,0)
+    tree.updateMatrix()
+    trees[1].push(tree.matrix.clone())
+  }
   // Trunk positions, crown elevations and spread. The first two stand close to
   // the opening camera, clear of the path it takes back over the ridge.
-  const framing = [[54,375,90,.84,.03],[58.8,371.2,77.6,.47,.02],[-9,316,52,1,0],[99,321,30,.6,0]]
+  const framing = [[66,383,87,.68,.03],[61.2,373.7,78,.43,.02],[-9,316,52,1,0],[99,321,30,.6,0]]
   const lean = new THREE.Vector3(), upright = new THREE.Vector3(0,1,0), twist = new THREE.Quaternion()
   for (const [i,[x,z,top,spread,tilt]] of framing.entries()) {
     const y = Math.max(overlook(x,z,seed),riverbank(x,z)), h = top-y
@@ -761,13 +762,21 @@ function forest(seed: number, quality: Quality) {
     // Only the first two stand close enough to need the finer snow.
     trees[i<2 ? 3 : 4].push(tree.matrix.clone())
   }
-  // Half-buried crowns sweep their loaded limbs along the bottom of the frame.
-  for (const [i,[x,z,top,h,spread]] of crowns.entries()) {
-    tree.position.set(x,top-h,z)
+  for (const [i,[x,z,top,spread]] of crowns.entries()) {
+    const y = overlook(x,z,seed)-1, h = top-y
+    tree.position.set(x,y,z)
     tree.scale.set(h*spread,h,h*spread)
     tree.rotation.set(.06*Math.sin(i*2.1),i*1.3+.5,.06*Math.cos(i*1.7))
     tree.updateMatrix()
     trees[6].push(tree.matrix.clone())
+  }
+  for(const [i,[x,z,top]] of windwardFirs.entries()) {
+    const y=overlook(x,z,seed)-.65, h=top-y
+    tree.position.set(x,y,z)
+    tree.scale.set(1.51*h,h,1.51*h)
+    tree.rotation.set(.03*Math.sin(i*2.7),i*1.37,.022*Math.cos(i))
+    tree.updateMatrix()
+    trees[7].push(tree.matrix.clone())
   }
   // Young firs root in the drifts and break their outline.
   for (const [i,[x,z,h]] of bankFirs.entries()) {
@@ -788,7 +797,7 @@ function forest(seed: number, quality: Quality) {
   }
   for (let x=-100; x<92; x+=7) for (let z=305; z<435; z+=7) {
     const px = x+4*rnd(), pz = z+4*rnd(), y = overlook(px,pz,seed)
-    if (y<0 || px> -24 && px<25 || rnd()>.71 || drift(px,pz,seed)>6) continue
+    if (y<0 || px> -24 && px<25 || rnd()>.71 || drift(px,pz,seed)>6 || y>=27) continue
     if (framing.some(([fx,fz])=>Math.hypot(fx-px,fz-pz)<8)) continue
     const ceiling = px< -44 ? 47 : px<0 ? 35 : 27
     plant(px,y,pz,Math.min(ceiling-y,6+15*rnd()),2)
@@ -802,20 +811,70 @@ function forest(seed: number, quality: Quality) {
       mat.alphaTest = .35
     }
     const low = quality==='low'
-    const mesh = new THREE.InstancedMesh(detail>=3 ? snowySpruce(randomStream(seed+3),detail===3 && !low,detail===5 ? .62 : 1,detail===5,detail===3 || detail===6) :
+    const mesh = new THREE.InstancedMesh(detail>=3 ? snowySpruce(randomStream(seed+3),detail===3 && !low,detail===5 ? .62 : 1,detail===5 || detail===7,detail===3 || detail===6) :
       fir(low && detail===2 ? 1 : detail,seed+detail),mat,matrices.length)
-    mesh.name = ['Alpine forest','Shore firs','Ridge firs','Framing firs','Viaduct firs','Broken firs','Foreground crowns'][detail]
+    mesh.name = ['Alpine forest','Shore firs','Ridge firs','Framing firs','Viaduct firs','Broken firs','Foreground crowns','Windward firs'][detail]
     let count = 0
     matrices.forEach((matrix,i) => {
       if (low && detail<3 && i%2) return
       mesh.setMatrixAt(count,matrix)
-      mesh.setColorAt(count++,new THREE.Color().setScalar(detail===3 || detail===6 ? 1 : .55+.45*hash(detail,i,seed)))
+      mesh.setColorAt(count++,new THREE.Color().setScalar(detail===3 || detail>=6 ? 1 : .55+.45*hash(detail,i,seed)))
     })
     mesh.count = count
     mesh.instanceMatrix.needsUpdate = true
     mesh.computeBoundingSphere()
     return mesh
   })
+}
+
+// A small promontory stands out into the open water behind the harbour, well
+// inside the curve of the northern line.
+function promontory(x: number, z: number, seed: number) {
+  if (x<134 || x>240 || z< -224 || z> -164) return -12
+  const reach = Math.hypot((x-194)/(x<194 ? 43 : 38),(z+192+.12*(x-194))/(17+.09*(x-166)))+.3*(noise(x/11,z/11,seed+86)-.5)
+  return mix(-12,1.5+7*fade(166,216,x)+3*noise(x/9,z/9,seed+87),fade(1.08,.42,reach))
+}
+
+// A harbour light and a few cottages mark its tip. One draw with baked colour.
+function harbourLight(seed: number) {
+  const parts: number[] = [], colors: number[] = [], indices: number[] = []
+  const tint = new THREE.Color()
+  function add(g: THREE.BufferGeometry, x: number, y: number, z: number, color: number, gain = 1) {
+    const p = g.getAttribute('position'), n = g.getAttribute('normal'), start = parts.length/3
+    tint.set(color)
+    for (let i=0; i<p.count; i++) {
+      const lit = gain*(gain>1 ? 1 : .55+.45*Math.max(0,-.8*n.getX(i)+.6*n.getY(i)))
+      parts.push(p.getX(i)+x,p.getY(i)+y,p.getZ(i)+z)
+      colors.push(tint.r*lit,tint.g*lit,tint.b*lit)
+    }
+    for (let i=0; i<g.index!.count; i++) indices.push(start+g.index!.getX(i))
+    g.dispose()
+  }
+  // Snowy ground, darker where rock meets the tide.
+  const start = 0, across = 41
+  for (let j=0; j<=22; j++) for (let i=0; i<across; i++) {
+    const x = 134+2.6*i, z = -222+2.6*j, y = promontory(x,z,seed)
+    const slope = promontory(x+1.5,z,seed)-promontory(x-1.5,z,seed)
+    const snow = fade(-6.5,-3,y+3*(noise(x/3,z/3,seed+88)-.5)), light = .5+.4*Math.max(-.6,Math.min(1,slope/3))+.2*(noise(x/5,z/5,seed+89)-.5)
+    parts.push(x,y,z)
+    tint.setRGB(mix(.012,.068,snow)*light*1.5,mix(.018,.097,snow)*light*1.5,mix(.03,.16,snow)*light*1.5)
+    colors.push(tint.r,tint.g,tint.b)
+    if (i<across-1 && j<22) tile(indices,start+j*across+i,across)
+  }
+  const x = 160, z = -194, y = promontory(x,z,seed)-.5
+  add(new THREE.CylinderGeometry(1.5,2.5,15,10),x,y+7.5,z,0x9fb0c8)
+  add(new THREE.CylinderGeometry(2.4,2.4,.6,10),x,y+15.3,z,0x2b3a52)
+  add(new THREE.CylinderGeometry(1.35,1.35,2.5,8),x,y+16.8,z,0xffc36b,3.4)
+  add(new THREE.ConeGeometry(2.1,2,8),x,y+19,z,0x2b3a52)
+  for (const [cx,cz,turn] of [[168,-189,.3],[178,-187,-.25],[187,-193,.15],[196,-186,-.1],[206,-191,.35],[217,-187,0]]) {
+    const cy = promontory(cx,cz,seed)-.6
+    add(new THREE.BoxGeometry(6.4,4.4,4.8).rotateY(turn),cx,cy+2.2,cz,0x27303f)
+    add(new THREE.ConeGeometry(5,3.6,4).rotateY(turn+tau/8),cx,cy+6.1,cz,0x5f7291)
+    for (const side of [-1.7,1.5]) add(new THREE.BoxGeometry(1.2,1.5,.3).translate(side,2.4,2.5).rotateY(turn),cx,cy,cz,0xffa950,1.9)
+  }
+  const mesh = new THREE.Mesh(geometry(parts,colors,indices),new THREE.MeshBasicMaterial({vertexColors:true,fog:false}))
+  mesh.name = 'Harbour light'
+  return mesh
 }
 
 function sky(time: THREE.IUniform<number>, seed: number) {
@@ -982,7 +1041,7 @@ function waterLights() {
   const add = (x: number, y: number, z: number, strength: number) => lights.push(new THREE.Vector4(x,y-sea,z,strength))
   // One lantern stands near the outer end of each pier.
   for (const {x,length} of docks) add(x,-3.44,landing(x)+13.1+length,2.6)
-  for (const [x,z,s] of waterside) add(x,elevation(x,z)+.46+2.24*s,z+5.45*s,.45)
+  for (const [x,z,s,a] of waterside) add(x+5.27*s*Math.sin(a),elevation(x,z)+.37+2.24*s,z+5.27*s*Math.cos(a),.81)
   // Front windows of the low fish sheds under the chapel cliff.
   for (const [x,z,y,s,yaw] of fishRow) add(x+5.46*s*Math.sin(yaw),y+1.64*s,z+5.46*s*Math.cos(yaw),2.3)
   // The four lamps on the seaward parapet of the canal bridge.
@@ -994,7 +1053,7 @@ function waterLights() {
 function fjord(time: THREE.IUniform<number>, seed: number) {
   const sources = waterLights()
   // The chapel floor stands .7 m above the point, wherever that is regraded.
-  const chapel = riverbank(114,185)+.7-sea
+  const chapel = riverbank(bellPoint.x,bellPoint.z)+.7-sea
   const mat = new THREE.ShaderMaterial({
     uniforms: {time, inlet: {value:inletMap(seed)}, chapel: {value:chapel}, sources: {value:sources}},
     vertexShader:`
@@ -1065,12 +1124,12 @@ function fjord(time: THREE.IUniform<number>, seed: number) {
             // Project the broken reflection back to each light's depth. The
             // outer pier lights sit much closer to the water than the quay.
             vec2 ray = v.xy/max(.1,v.z);
-            float bend = ((wave-.5)*4.4+(ripple-.5)*2.8+(tiny-.5)*2.)*(.53+wind);
+            float bend = ((wave-.5)*3.5+(ripple-.5)*2.1+(tiny-.5)*1.7)*(.48+wind);
             float near = 0.;
             for (int i=0; i<${sources.length}; i++) {
               vec4 s = sources[i];
               float dz = world.z-s.z, rise = dz*ray.y-s.y;
-              near += s.w*smoothstep(0.,3.,dz)*lobe(world.x-s.x-dz*ray.x+bend*.51,1.)*lobe(rise,4.2+.4*s.y);
+              near += s.w*smoothstep(0.,3.,dz)*lobe(world.x-s.x-dz*ray.x+bend*.53,.79)*lobe(rise,6.7+.61*s.y);
             }
             // Quay lamps: find the bay at the mean wall, then use its real edge.
             float lamp = round((world.x-(world.z-121.)*ray.x+4.3)/12.);
@@ -1084,13 +1143,14 @@ function fjord(time: THREE.IUniform<number>, seed: number) {
             float shed = quayBay(bayW)*step(1.5,abs(bayW))*step(120.,quayLip(bayW))*step(.5,abs(mod(bayW,3.)-1.));
             float windows = shed*lobe(abs(world.x-dw*ray.x+bend*.8-12.*bayW)-2.15,.8)*lobe(dw*ray.y-10.1,5.)*step(0.,dw);
             // Warm chapel windows: the tall belfry, then the four bays of the nave.
-            float chapelX = world.x-(world.z-190.)*ray.x+bend*.62;
-            float chapelY = (world.z-190.)*ray.y+(wave-.5)*5.;
-            float bay = chapelX-(112.6+3.4*clamp(round((chapelX-112.6)/3.4),0.,3.));
-            float cliff = lobe(chapelX-107.,1.25)*lobe(chapelY-chapel-12.9,4.2)
+            const float wallZ = ${(bellPoint.z+5.2).toFixed(1)};
+            float chapelX = world.x-${bellPoint.x.toFixed(1)}-(world.z-wallZ)*ray.x+bend*.62;
+            float chapelY = (world.z-wallZ)*ray.y+(wave-.5)*5.;
+            float bay = chapelX+1.4-3.4*clamp(round((chapelX+1.4)/3.4),0.,3.);
+            float cliff = lobe(chapelX+7.,1.25)*lobe(chapelY-chapel-12.9,4.2)
               + .7*lobe(bay,.72)*lobe(chapelY-chapel-4.2,3.2);
-            cliff *= smoothstep(190.,198.,world.z)*(.2+1.25*smoothstep(.4,.66,.6*ripple+.4*tiny));
-            float treeX = world.x-world.z*ray.x+bend*2.3;
+            cliff *= smoothstep(wallZ,wallZ+8.,world.z)*(.2+1.25*smoothstep(.4,.66,.6*ripple+.4*tiny));
+            float treeX = world.x-world.z*ray.x+bend*1.84;
             float treeY = world.z*ray.y + (wave-.5)*13.;
             // The tree is the tallest light in town. Its column runs unbroken in
             // depth but wanders sideways, splitting into strands on the chop.
@@ -1105,8 +1165,8 @@ function fjord(time: THREE.IUniform<number>, seed: number) {
             column *= broken*(1.-.8*cove.y);
             float glint = .13+.56*smoothstep(.42,.65,chop)+1.26*smoothstep(.61,.82,chop);
             float sparkle = smoothstep(.57,.87,.64*tiny+.36*ripple);
-            float lights = (.32*lantern+.2*windows)*(1.-.62*cove.y)+near*(1.-.3*cove.y);
-            float amber = lights*(glint+.5*sparkle)+1.35*column+2.4*cliff;
+            float lights = (.51*lantern+.36*windows)*(1.-.62*cove.y)+near*(1.-.3*cove.y);
+            float amber = lights*(glint+.6*sparkle)+1.62*column+2.4*cliff;
             // Hold colour in overlapping reflections rather than clipping
             // the whole run of glints to the same bright orange.
             amber /= 1.+.95*amber;
@@ -1174,7 +1234,7 @@ function snowfall(time: THREE.IUniform<number>, seed: number, quality: Quality) 
 export function createEnvironment(ctx: Context, quality: Quality = 'high'): Part {
   const time = {value:ctx.clock.time}
   const objects = [sky(time,ctx.seed), ranges(ctx.seed,quality), islands(ctx.seed), fjord(time,ctx.seed),
-    ...forest(ctx.seed,quality), snowfall(time,ctx.seed,quality), valleyMist()]
+    ...forest(ctx.seed,quality), snowfall(time,ctx.seed,quality), valleyMist(), harbourLight(ctx.seed)]
   const group = new THREE.Group()
   group.name = 'Midnight fjord'
   group.add(...objects)

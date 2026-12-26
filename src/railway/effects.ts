@@ -208,24 +208,26 @@ export function buildEffects(root: THREE.Group, engine: THREE.Group, camera: THR
       // Sheltered steam rises and expands before the inlet wind tears it
       // apart. Ease in after emission, leaving the stack mouth unobstructed.
       const rise = (1 - shear) * draft * THREE.MathUtils.smoothstep(age, 0, 2.6)
-      p.y += rise * (1.75 + 0.73 * packet)
+      // The cool, entrained tail flattens over the coaches rather than
+      // continuing to climb at the same rate as the hot jet.
+      p.y += rise * (1.75 + 0.73 * packet) - 2.9 * THREE.MathUtils.smoothstep(age, 4.8, 9.6)
       const radius = (0.61 + 1.79 * age ** 0.64) * (0.83 + 0.27 * pulse + 0.15 * Math.cos(billow) + 0.08 * rise)
         * (1 - mixing * (0.23 - 0.19 * packet) - shear * (0.22 - 0.15 * pulse))
       // Let the last, thin eddies dissipate first. Keep denser lobes intact
       // over the coaches rather than spreading a translucent veil over town.
-      const dilution = (1 - mixing * (0.79 - 0.65 * packet ** 2)) / (1 + (age / 6.8) ** 2)
+      const dilution = (1 - mixing * (0.78 - 0.68 * packet ** 2)) / (1 + (age / 7.2) ** 2)
       const gaps = 1 - shear * (0.89 + 0.08 * THREE.MathUtils.smoothstep(age, 3, 6) - 0.2 * pulse ** 2)
-      const fade = (1 - life ** 2) ** 2 * (1 - THREE.MathUtils.smoothstep(age, 7.6, 11.5))
-      const alpha = draft * dilution * gaps * (0.63 + 0.37 * pulse) * fade * Math.min(1, age * 10) * (1 + 0.16 * rise)
+      const fade = (1 - life ** 2) ** 2 * (1 - THREE.MathUtils.smoothstep(age, 8.2, 12.1))
+      const alpha = Math.min(1, draft * dilution * gaps * (0.63 + 0.37 * pulse) * fade * Math.min(1, age * 10) * (1 + 0.24 * rise))
       tone.copy(cold).lerp(silver, 0.42 + 0.35 * Math.exp(-age * 1.8)).multiplyScalar(1 - 0.38 * mixing)
       const a = 0.42 * Math.sin(swirl) + 0.22 * Math.sin(billow)
       steam.set(i * 2, p, radius * 1.09, radius, a, tone, alpha * opacityScale(p, age), born)
       const rollRadius = radius * Math.min(0.7, age * 0.65)
       const lift = Math.cos(swirl)
-      p.y += rollRadius * lift
+      p.y += rollRadius * (lift - 0.72 * rise)
       p.z += rollRadius * Math.sin(swirl)
       tone.multiplyScalar(0.96 + 0.44 * lift)
-      steam.set(i * 2 + 1, p, radius * 0.67, radius * 0.58, -a, tone, alpha * 0.54 * opacityScale(p, age), born + 2)
+      steam.set(i * 2 + 1, p, radius * 0.76, radius * 0.66, -a, tone, alpha * 0.68 * opacityScale(p, age), born + 2)
     }
     steam.flush()
   }

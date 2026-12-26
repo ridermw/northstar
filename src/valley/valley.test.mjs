@@ -8,14 +8,45 @@ import { createEnvironment, heightAt } from '../environment/index.ts'
 import { followTrain, tour } from '../director/tour.ts'
 import { BRIDGE_HALF, routeLength, sampleTrack, trainPose } from '../railway/route.ts'
 import { inspectionLamps, piers } from '../railway/viaduct.ts'
-import { bridgeDistance, channel, riverbank, serviceLights, shoreMesh, westHill } from './land.ts'
+import { bellPoint, bridgeDistance, channel, riverbank, serviceLights, shoreMesh, westHill } from './land.ts'
 import { docks, elevation, landing, waterside } from './harbor.ts'
 import { grove, huts, ravineGrove, townPines } from './index.ts'
 import { lookout, terraceDistance, terraceHeight } from './lodge.ts'
-import { fishRow, path, stepsToPier, shelteredTrees } from './walk.ts'
+import { cornice, windwardFirs } from './cornice.ts'
+import { bellSteps, fishRow, path, stepsToPier, shelteredTrees } from './walk.ts'
 import { streetLamps, townLots } from '../town/layout.ts'
 
 const seed = 1225
+
+test('the east ridge is wooded, below the sightline to the train and clear of the moving cameras', () => {
+  const camera=new PerspectiveCamera(42,1920/1088,.5,3200)
+  tour(camera,0)
+  camera.updateMatrixWorld()
+  const tip=new Vector3()
+  let framing=0
+  for(const [x,z,top] of windwardFirs) {
+    const foot=heightAt(x,z)
+    assert.ok(foot>0 && foot<top-2 && top-foot<28,`fir at ${x},${z} stands ${top-foot} m tall`)
+    assert.ok(bridgeDistance(x,z)>30)
+    tip.set(x,top,z).project(camera)
+    if(tip.x>.57 && tip.x<1 && tip.y<-.47 && tip.y>-.84)framing++
+  }
+  assert.ok(framing>=6)
+  for(let x=64;x<=122;x+=2)for(let z=342;z<=398;z+=2) {
+    if(x===64 || x===122 || z===342 || z===398)assert.equal(cornice(x,z),-12)
+  }
+  for(let k=0;k<=160;k++) {
+    const t=k*.1
+    for(const train of [false,true]) {
+      if(train)followTrain(camera,trainPose(t),t)
+      else tour(camera,t)
+      for(const [x,z,top] of windwardFirs) {
+        const y=Math.min(top,Math.max(camera.position.y,cornice(x,z)))
+        assert.ok(tip.set(x,y,z).distanceTo(camera.position)>12)
+      }
+    }
+  }
+})
 
 test('young spruce clusters leave room for the train, lamps and cabin eaves', () => {
   for(const worldSeed of [seed,1,42,150]) {
@@ -138,7 +169,10 @@ test('the inlet runs under the viaduct, the rock shelf supports the chapel and t
     assert.ok(riverbank(x,z) < -8)
   }
   for (const x of [103,125]) for (const z of [177.5,192.5]) {
-    assert.ok(riverbank(x,z)>=15, `unsupported chapel at ${x}, ${z}`)
+    assert.ok(riverbank(x,z)>=15, `missing lower terrace at ${x}, ${z}`)
+  }
+  for(const dx of [-11,11])for(const dz of [-7.5,7.5]) {
+    assert.ok(riverbank(bellPoint.x+dx,bellPoint.z+dz)>=bellPoint.height)
   }
   for (const {x,length} of docks) {
     const end=landing(x)+13.8+length
@@ -221,7 +255,9 @@ test('the bell path reaches the pier above the rocks and clears the houses and t
   const trees=grove(seed)
   assert.ok(shelteredTrees(seed,huts).length>35)
   assert.deepEqual(stepsToPier[0],path[7])
-  for (const steps of [path,stepsToPier]) for(let i=1;i<steps.length;i++) {
+  assert.deepEqual(bellSteps.at(-1),path[0])
+  assert.equal(bellSteps[0][0],bellPoint.x-7)
+  for (const steps of [path,stepsToPier,bellSteps]) for(let i=1;i<steps.length;i++) {
     const [x,z,y]=steps[i-1], [u,v,h]=steps[i]
     assert.ok(Math.abs(h-y)/Math.hypot(x-u,z-v)<.75)
     for(let j=0;j<=50;j++) {

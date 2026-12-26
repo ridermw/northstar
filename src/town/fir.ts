@@ -256,7 +256,7 @@ function compassStar(kit: TownKit) {
 // crown draws in towards the leader, so the base reads broad.
 export function spread(y: number) {
   const t = Math.min(1, y / 79)
-  return 0.35 + 16.75 * (1 - t) ** (0.7 + 0.36 * t) + 0.35 * Math.max(0, 1 - y / 17)
+  return 0.35 + 16.95 * (1 - t) ** (0.56 + 0.86 * t) + 0.35 * Math.max(0, 1 - y / 17)
 }
 
 // Great limbs push out on different sides at different heights, with hollows
@@ -340,8 +340,19 @@ function pinpoints(kit: TownKit, seed: number) {
     const size = 2.52 + random() * 0.4
     // Hollows between the limbs stay dark, and the skirt is sparser still.
     const hollow = Math.sin(3 * a + y * 0.21) + Math.sin(5 * a - y * 0.33 + 2)
-    if (hollow < -0.75 || (y < 13 && random() < 0.45)) continue
+    if (hollow < -0.75 || (y < 13 && random() < 0.3)) continue
     kit.light(Math.sin(a) * r, y, Math.cos(a) * r, size)
+  }
+  // The lower half carries richer gold in small families along single boughs.
+  // Each family has one strong bulb; whole boughs between them stay dark.
+  for (let i = 0; i < 74; i++) {
+    const y = 3 + 37 * random() ** 1.15, a = i * 2.399963 + random()
+    if (Math.sin(3 * a + y * 0.21) + Math.sin(5 * a - y * 0.33 + 2) < -0.2) continue
+    for (let j = 0; j < 4; j++) {
+      const turn = a + (j - 1.5) * 0.055 + (random() - 0.5) * 0.03, drop = y - 0.35 * j + random() * 0.5
+      const r = Math.min(treeRadius - 0.3, spread(drop) + limb(turn, drop) + 0.15)
+      kit.light(Math.sin(turn) * r, drop, Math.cos(turn) * r, j === 1 ? 2.96 : 2.05 + random() * 0.4)
+    }
   }
 }
 
@@ -394,7 +405,7 @@ export function greatFir(kit: TownKit, seed: number) {
     map: foliage(seed + 311, []).map, side: T.DoubleSide, alphaTest: 0.36, alphaToCoverage: true, emissive: 0x0b0803, color: 0xa9b3a6,
   }))
   const snow = kit.batch(snowGeometry(), settledSnow(snowMask(seed + 71)))
-  const glass = kit.batch(new T.SphereGeometry(0.5, 10, 6), blownGlass())
+  const glass = kit.batch(new T.SphereGeometry(0.5, 8, 5), blownGlass())
   kit.needles.add(0x07110d, 0, 37, 0, 21, 74, 21)
 
   function place(f: Frame, s: Spray, tint: number, lit: boolean, load: number) {

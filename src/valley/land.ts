@@ -47,6 +47,34 @@ export function channel(z: number) {
     - 43 * smooth(z, 304, 380)
 }
 
+export const bellPoint={x:130,z:172,height:19.2}
+
+// The two sides of the inlet overlap in the ridge view. The western spur
+// reaches the fishing quay, leaving a narrow sound behind the houses.
+function headlands(x:number,z:number,rocks:number) {
+  if(z<153 || z>222 || x< -104 || x>165)return -12
+  const fold=.7*Math.cos(.19*x-.32*z)+.63*rocks+.57*Math.sin(.25*x+.1*z)
+  let edge,level
+  if(x<26) {
+    const point=(x+33)/51
+    const spine=189+4.7*Math.cos(x*.09)+1.4*Math.sin(x*.27)
+    const ridge=1-Math.hypot(point,(z-spine)/18)
+    const knoll=1-Math.hypot((x+65)/25,(z-184)/12.4)
+    const tongue=1-Math.hypot((x+6)/25,(z-198)/21)
+    edge=Math.max(ridge*21,knoll*13,tongue*15)
+    level=7.7+7.2*smooth(-x,6,60)+2.4*Math.sin(x*.161)+1.7*Math.cos(z*.31)
+  } else if(x>64) {
+    const spit=1-Math.hypot((x-96)/29,(z-181-.19*(x-96))/15)
+    const cape=1-Math.hypot((x-105)/25,(z-174)/15)
+    edge=Math.max(spit*15,cape*17)
+    level=6.1+8.9*smooth(x,66,108)+1.34*Math.cos(x*.41+z*.21)
+  } else return -12
+  const relief=level+fold*1.85
+  const raw=-12+smooth(edge+fold,-.95,6.8)*(12+relief)
+  const phase=(raw+.44*fold)/4.9, course=Math.floor(phase)
+  return T.MathUtils.lerp(raw,4.9*(course+smooth(phase-course,.23,.76))-.44*fold,.73*smooth(raw,-11,2))
+}
+
 // Gravel catches against the wide pier bases. A wave-cut spur reaches up to
 // the eastern shoulder before the channel turns underneath the railway.
 function footing(x:number,z:number,bank:number,rocks:number) {
@@ -97,7 +125,13 @@ export function riverbank(x: number, z: number) {
   // Keep a solid rock shelf beneath all four corners of the promontory chapel.
   const apron = Math.hypot(Math.max(0,Math.abs(x-114)-11), Math.max(0,Math.abs(z-185)-7.5))
   const shelf = 15.5 - 28*smooth(apron,1,14+rocks*2)
-  const bank = footing(x,z,Math.min(16.5,Math.max(h,shelf)),rocks)
+  const bank=footing(x,z,Math.min(16.5,Math.max(h,shelf)),rocks)
+  if(z>152 && z<222) {
+    const dist=Math.hypot(Math.max(0,Math.abs(x-bellPoint.x)-11),Math.max(0,Math.abs(z-bellPoint.z)-7.5))
+    const plinth=bellPoint.height-32*smooth(dist,1,11+.86*rocks)
+    const bluff=Math.max(plinth,headlands(x,z,rocks))
+    if(bluff>bank)return bluff
+  }
   if (left || z>275 || x>160 || bank < -9 || bank>14) return bank
   // Scour follows bedding planes on the eastern point. The remaining ledges
   // are wide enough to hold snow, with steeper risers between the beds.

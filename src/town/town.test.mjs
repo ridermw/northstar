@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Matrix4, Scene, ShaderLib, Texture, Vector3 } from 'three'
+import { Matrix4, Raycaster, Scene, ShaderLib, Texture, Vector3 } from 'three'
 import { loadSurfaces } from '../materials.ts'
 import { createTown } from './index.ts'
 import { TownKit } from './batches.ts'
+import { northLanterns, northShore, northTerraces } from './district.ts'
+import { createEmbankment } from '../embankment.ts'
+import { railDistance } from '../environment/index.ts'
 import { greatFir, spread } from './fir.ts'
 import { inletDistance } from '../coast.ts'
 import { annexLots, chapel, clearOfInlet, clearOfRoutes, hall, marketLots, overlaps, plazaRadius, streetLamps, townLots, treeRadius } from './layout.ts'
@@ -314,5 +317,33 @@ test('ordinary houses are built small and infill stands on its own ground', () =
       assert.ok(clearOfInlet(lot) && clearOfRoutes(lot))
       assert.ok(![...others, ...infill.slice(i + 1)].some(other => overlaps(lot, other)))
     }
+  }
+})
+
+test('the far terraces are seated on the drawn railway bank, clear of its pines and track', () => {
+  const ray = new Raycaster(), down = new Vector3(0, -1, 0)
+  for (const seed of [0, 1, 1225]) {
+    const scene = new Scene(), trees = []
+    const bank = createEmbankment({ scene, seed }, trees)
+    const land = scene.children[0].children[0]
+    const drawn = (x, z) => {
+      ray.set(new Vector3(x, 200, z), down)
+      return ray.intersectObject(land)[0].point.y
+    }
+    const { ground } = northShore(seed), lots = northTerraces(seed)
+    assert.ok(lots.filter(l => l.upper).length >= 30 && lots.filter(l => !l.upper).length >= 60)
+    for (const [i, lot] of lots.entries()) {
+      const { x, z, halfX, halfZ } = lot
+      assert.ok(x - halfX >= -185 && x + halfX <= 64 && z - halfZ >= -235 && z + halfZ <= -125)
+      assert.ok(railDistance(x, z) - Math.hypot(halfX, halfZ) > 12)
+      assert.ok(Math.abs(drawn(x, z) - ground(x, z)) < 0.02)
+      // The basement reaches the ground at every corner.
+      for (const a of [-0.9, 0.9]) for (const b of [-0.9, 0.9]) assert.ok(drawn(x + a * halfX, z + b * halfZ) > lot.foot)
+      assert.ok(lot.floor > -6.5 && lot.floor < 29)
+      assert.ok(!lots.slice(i + 1).some(other => overlaps(lot, other)))
+      assert.ok(!trees.some(t => Math.abs(t.x - x) < halfX && Math.abs(t.z - z) < halfZ))
+    }
+    for (const { x, y, z } of northLanterns(seed, lots)) assert.ok(Math.abs(drawn(x, z) - y) < 0.02)
+    bank.dispose()
   }
 })

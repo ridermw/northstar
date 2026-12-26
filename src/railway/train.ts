@@ -87,10 +87,10 @@ function coach(b: Batch, index: number) {
       b.box(black, 6.13 * side, 2.58, 0, 0.36, 2.58, 1.84)
       for (const x of [6.06, 6.17, 6.28]) b.box(graphite, x * side, 2.58, 0, 0.047, 2.65, 1.95)
     }
-    b.box(0x631325, 0, 1.8, side * 1.696, 11.72, 0.78, 0.03)
+    b.box(0xa6212d, 0, 1.8, side * 1.696, 11.72, 0.78, 0.03)
     for (const y of [1.34, 2.18, 3.83]) b.box(gold, 0, y, side * 1.724, 11.88, 0.045, 0.05)
     for (const end of sides) {
-      b.box(0x651828, 5.29 * end, 2.57, 1.71 * side, 0.92, 2.49, 0.05)
+      b.box(0x8a2029, 5.29 * end, 2.57, 1.71 * side, 0.92, 2.49, 0.05)
       b.box(0xffa455, 5.29 * end, 3, 1.747 * side, 0.49, 0.82, 0.04, 0, 0, true)
       b.box(gold, 5.58 * end, 2.19, 1.77 * side, 0.06, 0.26, 0.06)
       b.box(iron, 5.29 * end, 0.92, 1.57 * side, 1.13, 0.13, 0.52)

@@ -18,38 +18,44 @@ const extract = `
     for (int y = 0; y < 4; ++y) {
       for (int x = 0; x < 4; ++x) {
         vec4 p = texelFetch(frameMap, min(origin + ivec2(x,y), last), 0);
-        float lamp = smoothstep(0.48, 0.9, p.r) * smoothstep(0.22, 0.56, p.g);
-        float warmth = smoothstep(-0.04, 0.25, p.r - p.b);
-        sum += sRGBTransferEOTF(p).rgb * lamp * mix(0.12, 1.0, warmth);
+        float lamp = smoothstep(0.45, 0.94, p.r) * smoothstep(0.20, 0.56, p.g);
+        float warmth = smoothstep(0.06, 0.34, p.r - p.b);
+        sum += sRGBTransferEOTF(p).rgb * lamp * mix(0.04, 1.0, warmth);
       }
     }
     gl_FragColor = vec4(sum / 16.0, 1.0);
   }`
 
-// Each off-centre tap straddles two texels. This covers a 36px square at full size.
+// A narrow core and a shallow tail. Store the diffuse light with a square-root
+// encoding so the outer halo doesn't break into rings in an 8-bit target.
 const diffuse = `
   uniform sampler2D lights;
   varying vec2 vUv;
-  const float offsets[5] = float[5](-3.25, -1.4, 0.0, 1.4, 3.25);
-  const float weights[5] = float[5](0.06, 0.32, 0.24, 0.32, 0.06);
+  const float offsets[7] = float[7](-5.35, -3.25, -1.38, 0.0, 1.38, 3.25, 5.35);
+  const float weights[7] = float[7](0.029, 0.075, 0.26, 0.272, 0.26, 0.075, 0.029);
   void main() {
     vec2 stepUV = 1.0 / vec2(textureSize(lights, 0));
     vec3 glow = vec3(0.0);
-    for (int y = 0; y < 5; ++y) {
-      for (int x = 0; x < 5; ++x) {
+    for (int y = 0; y < 7; ++y) {
+      for (int x = 0; x < 7; ++x) {
         vec2 uv = vUv + vec2(offsets[x], offsets[y]) * stepUV;
         glow += texture2D(lights, uv).rgb * weights[x] * weights[y];
       }
     }
-    gl_FragColor = vec4(glow, 1.0);
+    gl_FragColor = vec4(sqrt(glow), 1.0);
   }`
 
 const composite = `
   uniform sampler2D frameMap;
   uniform sampler2D halo;
   varying vec2 vUv;
+  vec3 emission(vec3 p) {
+    float fire = smoothstep(0.05, 0.33, p.r - p.b) * smoothstep(0.23, 0.58, p.g);
+    return p * p * (fire * smoothstep(0.52, 1.0, p.r));
+  }
   void main() {
-    vec3 c = sRGBTransferEOTF(texture2D(frameMap, vUv)).rgb;
+    vec4 pixel = texture2D(frameMap, vUv);
+    vec3 c = sRGBTransferEOTF(pixel).rgb;
     float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
     float shadow = 1.0 - smoothstep(0.015, 0.35, luma);
     // Ease the blue cast in moonlit snow without turning the black engine red.
@@ -64,7 +70,23 @@ const composite = `
     float edge = smoothstep(0.12, 2.0, dot(pos, pos));
     c *= 1.0 - 0.28 * edge;
     vec2 glowUV = gl_FragCoord.xy / (4.0 * vec2(textureSize(halo, 0)));
-    c += texture2D(halo, glowUV).rgb * vec3(0.19, 0.14, 0.09) * (1.0 - c);
+    vec3 inner = texture2D(halo, glowUV).rgb;
+    inner *= inner;
+    float compact = 1.0 - smoothstep(0.055, 0.31, inner.r);
+    vec2 stepUV = 1.0 / vec2(textureSize(frameMap, 0));
+    vec3 core = emission(pixel.rgb);
+    vec3 adjacent = 0.25 * (
+      emission(texture2D(frameMap, vUv + vec2(stepUV.x, 0.0)).rgb) +
+      emission(texture2D(frameMap, vUv - vec2(stepUV.x, 0.0)).rgb) +
+      emission(texture2D(frameMap, vUv + vec2(0.0, stepUV.y)).rgb) +
+      emission(texture2D(frameMap, vUv - vec2(0.0, stepUV.y)).rgb));
+    // Only the warm emission moves into adjacent pixels. Small bright sources
+    // get a softer shoulder than broad surfaces such as the platform clock.
+    c += (adjacent - core) * (0.07 + 0.21 * compact);
+    float shoulder = core.r * compact;
+    c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), 0.36 * shoulder);
+    c *= 1.0 - 0.135 * shoulder;
+    c += inner * (0.15 + 0.42 * compact) * vec3(1.0, 0.88, 0.70) * (1.0 - c);
     gl_FragColor = vec4(c, 1.0);
     #include <colorspace_fragment>
   }`

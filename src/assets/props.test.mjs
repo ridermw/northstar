@@ -6,7 +6,7 @@ import { createProps, loadProps } from '../props.ts'
 import { scatterOutcrops } from '../valley/outcrops.ts'
 import { bridgeDistance, riverbank } from '../valley/land.ts'
 import { docks, landing } from '../valley/harbor.ts'
-import { path, stepsToPier } from '../valley/walk.ts'
+import { bellSteps, path, stepsToPier } from '../valley/walk.ts'
 
 test('the scenery bundle is self-contained, has UVs and preserves the glass panes', () => {
   let bytes=0, triangles=0
@@ -52,7 +52,7 @@ test('ledges follow the shore, clear the railway, and leave the steps to the pie
     assert.ok(y< -8 || riverbank(x,z)>y)
     assert.ok(w>0 && h>0 && d>0)
     if(x>95)assert.ok(z<=219 || z>=230)
-    for(const steps of [path,stepsToPier]) for(let i=1;i<steps.length;i++) {
+    for(const steps of [path,stepsToPier,bellSteps]) for(let i=1;i<steps.length;i++) {
       const [a,b,level]=steps[i-1],[u,v,q]=steps[i]
       for(let j=0;j<=12;j++) {
         const t=j/12, r=Math.hypot(x-a-t*(u-a),z-b-t*(v-b))

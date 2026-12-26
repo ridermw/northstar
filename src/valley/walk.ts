@@ -1,7 +1,7 @@
 import { Color } from 'three'
 import type { Batch } from '../railway/batch.ts'
 import { randomStream } from '../town/layout.ts'
-import { riverbank, serviceLights } from './land.ts'
+import { bellPoint, riverbank, serviceLights } from './land.ts'
 import type { Pine } from './pines.ts'
 
 // The bell path follows the lip of the promontory, crossing two narrow
@@ -14,6 +14,10 @@ export const path = [
 ]
 
 const powder=0xbccde2, beam=0x4c3431, boards=0x835539, iron=0x302d35, brass=0xb87738
+export const bellSteps = [
+  [bellPoint.x-7,bellPoint.z+7.2,bellPoint.height+.9], [120,183,19.86], [115,185.8,18.37],
+  [110.8,188,17.46], path[0],
+]
 export const stepsToPier = [path[7],[123.5,225.7,3.27],[119.5,226.2,.53],[116.3,230,-2.18],[111,231.7,-4.58],[110,235,-6.36]]
 
 // The lower storehouses stand on their own cribs below the cliff path.
@@ -32,7 +36,7 @@ export function deckLimit(x:number,z:number,radius:number) {
     const dz=Math.max(0,-5.57*s-1-localZ,localZ-5.88*s-3.28)
     if (dx*dx+dz*dz<radius*radius)limit=Math.min(limit,y)
   }
-  for(const steps of [path,stepsToPier]) for(let i=1;i<steps.length;i++) {
+  for(const steps of [path,stepsToPier,bellSteps]) for(let i=1;i<steps.length;i++) {
     const [a,b,h]=steps[i-1], [u,v,q]=steps[i]
     const dx=u-a, dz=v-b, l2=dx*dx+dz*dz
     const t=((x-a)*dx+(z-b)*dz)/l2
@@ -52,9 +56,11 @@ export function shelteredTrees(seed:number, huts:number[][]) {
   for (let i=0;i<950;i++) {
     const x=90+r()*74,z=163+r()*97,y=riverbank(x,z)
     if(y<-.1 || x>101 && x<127 && z>175 && z<195) continue
+    if(Math.abs(x-bellPoint.x)<13 && Math.abs(z-bellPoint.z)<10)continue
     if (Math.abs(riverbank(x+.7,z+.8)-y)>2.3) continue
     if(huts.some(([hx,hz,size])=>Math.hypot(hx-x,hz-z)<7.5*size)) continue
     if(path.some(([px,pz])=>Math.hypot(px-x,pz-z)<4.1)) continue
+    if(bellSteps.some(([px,pz])=>Math.hypot(px-x,pz-z)<4.1))continue
     if(trees.some(p=>Math.hypot(p.x-x,p.z-z)<3.3)) continue
     if(x>115 && z<194 && r()<.48) continue
     const h=Math.min(28.2-y,4.3+14*r()**1.82,x<129&&z>187&&z<220?8.8:21)
@@ -146,6 +152,7 @@ export function winterWalk(b: Batch,lights:number[]) {
   }
   for (const [i,lot] of fishRow.entries())fishLanding(b,lights,lot,i)
   boardwalk(b,lights,path,2.36,2)
+  boardwalk(b,lights,bellSteps,2.36,2)
   boardwalk(b,lights,stepsToPier,2.06,2)
   b.box(beam,109,-6.72,239,5.3,.54,12)
   b.box(powder,109,-6.405,239,5.34,.13,12.17)

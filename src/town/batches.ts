@@ -211,18 +211,23 @@ function lightMaterial(time: T.IUniform<number>) {
         float maximum = lamp.z > 0.5 && lamp.x < 10.0 ? 64.0 : 180.0;
         // The star keeps a readable size from the ridge at any resolution.
         if (lamp.x > 10.0) minimum = height * 0.074;
+        // Lamps on the far shore burn through the lake mist.
+        float across = step(position.z, -150.0);
+        minimum = max(minimum, across * step(0.0, lamp.x) * height * (0.0085 + 0.0055 * lamp.y));
         pixels = clamp(size, lamp.x > 0.0 ? minimum : 1.0, max(maximum, minimum));
         gl_PointSize = pixels;
         float flicker = lamp.x < 0.0 ? 1.0 : 0.94 + 0.12 * sin(time * 2.1 + lamp.y * 80.0);
-        light = vec4(lamp.x, lamp.y, flicker * (1.0 - smoothstep(340.0, 1080.0, depth)), lamp.z);
+        light = vec4(lamp.x, lamp.y, flicker * mix(1.0 - smoothstep(340.0, 1080.0, depth), 1.25, across), lamp.z);
         // On the ridge most of a string sinks to an ember while scattered bulbs
         // hold their gold. Fade the limb too, where strings overlap in profile.
         if (lamp.z > 0.5 && lamp.x < 10.0) {
           float ridge = smoothstep(120.0, 330.0, depth);
           float chosen = smoothstep(0.66, 0.74, fract(lamp.y * 91.7) + 0.34 * smoothstep(2.3, 2.75, lamp.x));
           vec2 outward = normalize(position.xz + 0.001), eye = normalize(cameraPosition.xz - position.xz);
-          float limb = smoothstep(0.02, 0.5, dot(outward, eye));
-          light.z *= mix(1.0, mix(0.22, 1.6, chosen) * mix(0.4, 1.0, limb), ridge);
+          float limb = smoothstep(0.05, 0.6, dot(outward, eye));
+          // Closer in, bulbs seen edge-on still thin out along the profile.
+          light.z *= mix(0.35, 1.0, smoothstep(0.0, 0.35, dot(outward, eye)));
+          light.z *= mix(1.0, mix(0.22, 1.6, chosen) * mix(0.16, 1.0, limb), ridge);
           pixels *= 1.0 + ridge * chosen * strand * (0.6 + 0.8 * fract(lamp.y * 37.3));
           gl_PointSize = pixels;
         }
