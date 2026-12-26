@@ -73,7 +73,7 @@ export function boughAtlas(rnd: Random) {
 
 /** `coarse` halves the boughs and flattens their loads for trees a few pixels wide.
  * One unit tall, rooted at the origin. Boughs sag further towards the ground. */
-export function snowySpruce(rnd: Random, fine = true, snapped = 1, coarse = false) {
+export function snowySpruce(rnd: Random, fine = true, snapped = 1, coarse = false, heavy = false) {
   const xyz: number[] = [], colors: number[] = [], uv: number[] = [], indices: number[] = []
   const needle = new THREE.Color(0x1b2b31), bark = new THREE.Color(0x2b2a2e)
   const shade = new THREE.Color(0x26354c), snow = new THREE.Color(fine ? 0xdbe5f3 : 0xb4c2d8), color = new THREE.Color()
@@ -169,7 +169,60 @@ export function snowySpruce(rnd: Random, fine = true, snapped = 1, coarse = fals
     if (i<7) indices.push(base,base+1,base+2,base+2,base+1,base+3)
   }
 
-  const boughs = coarse ? 40 : fine ? 58 : 74
+  // The frame firs carry whole whorls of loaded limbs. Space between the whorls
+  // stays open, so each layer reads against the dark needles behind it.
+  function load(at: (u: number) => Vec, angle: number, from: number, to: number, wide: number, high: number, light: number, phase: number) {
+    const c = Math.cos(angle), s = Math.sin(angle), long = fine ? 10 : 6, across = fine ? 8 : 4
+    const start = xyz.length/3, p1 = phase*tau, p2 = phase*17.3, p3 = phase*41.7
+    for (let j=0; j<=long; j++) {
+      const t = j/long, spine = at(from+(to-from)*t)
+      // Blunt at both ends, fullest two thirds of the way out.
+      const taper = Math.sqrt(Math.max(.004,1-Math.abs(2*t-1)**2.8))*(.72+.36*Math.sin(Math.PI*t*.72))
+      const swell = 1+.15*Math.sin(t*8+p1)+.08*Math.sin(t*15+p2)
+      for (let k=0; k<=across; k++) {
+        const q = k/across*2-1, rim = Math.abs(q), side = q<0 ? p2 : p3
+        const finger = .5+.5*Math.sin(t*15+side)
+        const w = wide*taper*(Math.sin(q*1.45)*(1+.16*rim*Math.sin(t*9+side))+.1*Math.sin(t*6+p3))
+        const crest = Math.sqrt(Math.max(0,1-rim**2.2))
+        // The rim curls under and hangs in soft lobes between the twigs.
+        const y = spine[1]+taper*(high*swell*(crest+.12*Math.sin(t*11+q*3+p1)*crest)-wide*rim**2.6*(.42+.5*finger))
+        color.copy(shade).lerp(snow,Math.min(1,.2+.86*crest*(.82+.18*swell)))
+        vertex([spine[0]-s*w,y,spine[2]+c*w],color,light,.86+.05*q,.2+.3*t+.3*phase)
+        if (!j || !k) continue
+        const n = start+j*(across+1)+k
+        indices.push(n-across-2,n-across-1,n,n-across-2,n,n-1)
+      }
+    }
+  }
+  if (heavy) for (let ring=0, i=0; ring<16; ring++) {
+    const t = (ring+.25)/16, count = ring>12 ? 4 : 6
+    for (let b=0; b<count; b++, i++) {
+      const phase = Math.abs(Math.sin(i*12.9898+4)*43758.5)%1
+      const angle = ring*.77+tau*(b+.34*(rnd()-.5))/count, c = Math.cos(angle), s = Math.sin(angle)
+      const height = .07+.9*t**.9+.022*(rnd()-.5)
+      const length = (.013+.2*(1-t)**.85)*(.78+.42*rnd()), sag = length*(.46+.3*rnd())
+      const light = .64+.34*rnd()
+      const at = (u: number): Vec => [c*length*u,height-sag*(.22*u+.78*u*u),s*length*u]
+      frond(at(.02),angle,length*1.18,length*.44,sag*1.25,light*.8,.08)
+      const twigs = ring>12 ? 4 : fine ? 12 : 8
+      for (let j=0; j<twigs; j++) {
+        const u = .16+.84*(j+.5*rnd())/twigs, sign = j%2 ? 1 : -1, root = at(u)
+        root[1] -= length*.03
+        const reach = length*(.56-.26*u)*(.8+.4*rnd())
+        frond(root,angle+sign*(.5+.6*rnd())*(1.15-.6*u),reach*1.15,reach*.38,reach*(.75+.55*rnd()),light*(.6+.3*rnd()),j%3===0 ? .22 : .04)
+      }
+      if (phase<.12) continue
+      const wide = length*(.17+.08*phase), high = length*(.14+.07*rnd())
+      load(at,angle,.16,.84,wide,high,light,phase)
+      if (t<.75) for (const sign of [-1,1]) {
+        const root = at(.36+.16*phase), turn = angle+sign*(.62+.25*rnd()), reach = length*(.46+.12*rnd()), drop = reach*(.5+.3*rnd())
+        load((u: number): Vec => [root[0]+Math.cos(turn)*reach*u,root[1]-drop*(.25*u+.75*u*u),root[2]+Math.sin(turn)*reach*u],
+          turn,.22,.98,reach*.2,reach*.15,light*.96,(phase*7+sign*.3+1)%1)
+      }
+    }
+  }
+
+  const boughs = heavy ? 0 : coarse ? 40 : fine ? 58 : 74
   for (let i=0; i<boughs; i++) {
     // Crowd the crown, but leave dark windows between the lower whorls.
     const t = (i+.7*rnd())/boughs

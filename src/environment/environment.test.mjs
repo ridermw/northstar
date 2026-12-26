@@ -250,3 +250,32 @@ test('no tree or branch reaches the surveyed track at either quality', () => {
     part.dispose()
   }
 })
+
+test('foreground firs and drifts stay clear of the flight camera through the loop', () => {
+  const scene = new Scene()
+  createEnvironment({ scene, seed: 1225, clock: { time: 0 } }, 'low')
+  const near = [], matrix = new Matrix4()
+  for (const mesh of scene.children[0].children) {
+    if (!/^(Framing|Broken) firs$|^Foreground crowns$/.test(mesh.name)) continue
+    const position = mesh.geometry.getAttribute('position')
+    for (let i=0; i<mesh.count; i++) {
+      mesh.getMatrixAt(i,matrix)
+      for (let k=0; k<position.count; k++) near.push(new Vector3().fromBufferAttribute(position,k).applyMatrix4(matrix))
+    }
+  }
+  assert.ok(near.length>0)
+  const camera = new PerspectiveCamera(36,16/9,.12,3200)
+  for (let t=80; t<=96; t+=.25) {
+    tour(camera,t%90)
+    const { x, y, z } = camera.position
+    assert.ok(near.every(p => p.distanceToSquared(camera.position)>36), `fir within 6 m at ${t%90}`)
+    assert.ok(heightAt(x,z)<y-6, `ground within 6 m at ${t%90}`)
+  }
+})
+
+test('foreground drifts taper into the overlook without a sheer edge', () => {
+  for (let x=15; x<115; x+=.5) for (let z=330; z<415; z+=.5) {
+    const y = heightAt(x,z), step = Math.max(Math.abs(heightAt(x+.5,z)-y),Math.abs(heightAt(x,z+.5)-y))
+    assert.ok(step<9, `${step.toFixed(1)} m step at ${x},${z}`)
+  }
+})

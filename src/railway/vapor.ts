@@ -45,16 +45,20 @@ export function vaporAtlas(seed: number) {
           const curl = noise(u + 8, v, w)
           const n = noise(u, v, w) + 0.6 * noise(u * 2 + curl, v * 2 - curl, w * 2)
             + 0.35 * noise(u * 4, v * 4 + 2 * curl, w * 4) + 0.2 * noise(u * 8, v * 8, w * 8)
-          const density = smooth(clamp((0.44 - r2 + n * 0.95) * 3.5)) * clamp((1 - r2) * 7)
+          const density = smooth(clamp((0.36 - r2 + n * 0.72) * 5.1)) * clamp((1 - r2) * 5)
           const weight = (1 - opacity) * density * 0.38
-          luma += weight * (0.15 + 0.7 * light[k] + 0.055 * y)
+          luma += weight * (0.159 + 0.8 * light[k] + 0.055 * y)
           opacity += weight
           light[k] *= 1 - 0.14 * density
         }
         const offset = 4 * ((j + (tile >> 1) * size) * size * 2 + i + (tile & 1) * size)
         const shade = 255 * clamp(luma / Math.max(opacity, 0.0001))
-        pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = shade
-        pixels[offset + 3] = 255 * opacity
+        // Warm reflected light only reaches the underside of the billow.
+        const bounce = Math.max(0, -y)
+        pixels[offset] = Math.min(255, shade * (1 + bounce * 0.28))
+        pixels[offset + 1] = Math.min(255, shade * (1 + bounce * 0.08))
+        pixels[offset + 2] = shade * (1 - bounce * 0.1)
+        pixels[offset + 3] = 255 * smooth(clamp((opacity - 0.16) / 0.8))
       }
     }
   }

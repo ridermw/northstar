@@ -36,7 +36,7 @@ function foliage(seed: number, lamps: Lamp[]) {
     let warmth = 0
     for (const [u, t] of lamps) {
       const dx = (i / size - 0.5 - u) * 4.4, dy = (j / size - t) * 6.4
-      warmth += Math.exp(-(dx * dx + dy * dy) / 0.34)
+      warmth += Math.exp(-(dx * dx + dy * dy) / 0.13)
     }
     const lit = Math.min(1, warmth) * (0.45 + g / 260)
     glow.set([Math.min(255, 205 * lit), Math.min(255, 142 * lit), 58 * lit, 255], p)
@@ -183,7 +183,7 @@ function settledSnow(map: T.Texture) {
       .replace('#include <map_fragment>', `#include <map_fragment>
         // From the ridge the loads settle into the needles, not white stripes.
         float ridge = smoothstep(120.0, 330.0, vViewPosition.z);
-        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.5, 0.49, 0.5), ridge);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.34, 0.35, 0.38), ridge);
         diffuseColor.a -= 0.16 * ridge;
         float wind = sin(load.x + 1.7 * sin(load.y * 0.7)) * sin(load.y + 1.3 * sin(load.x * 0.8));
         diffuseColor.a -= 0.1 + 0.34 * wind + 0.2 * fract(load.z * 7.3);`)
@@ -235,7 +235,7 @@ function compassStar(kit: TownKit) {
   const points = [], colors = []
   for (let i = 0; i < 16; i++) {
     const a = Math.PI * i / 8, next = a + Math.PI / 8
-    const radius = (n: number) => n % 2 ? 0.27 : n % 4 ? 1.15 : n % 16 ? 2.05 : 3.35
+    const radius = (n: number) => n % 2 ? 0.25 : n % 4 ? 1.35 : n % 16 ? 2.1 : 3.35
     for (const side of [-1, 1]) {
       points.push(0, 0, side * 0.36, Math.sin(a) * radius(i), Math.cos(a) * radius(i), 0,
         Math.sin(next) * radius(i + 1), Math.cos(next) * radius(i + 1), 0)
@@ -252,11 +252,11 @@ function compassStar(kit: TownKit) {
   for (const z of [-0.4, 0.4]) kit.light(0, 79.7, z, 15.5)
 }
 
-// An old alpine fir: broad shoulders through the middle, a rounded taper to the
-// leader and the skirt at the edge of the 18 m reserve.
+// An old alpine fir: the skirt holds the edge of the 18 m reserve while the
+// crown draws in towards the leader, so the base reads broad.
 export function spread(y: number) {
   const t = Math.min(1, y / 79)
-  return 0.35 + 16.5 * (1 - t) ** 0.8 + 0.35 * Math.max(0, 1 - y / 17)
+  return 0.35 + 16.75 * (1 - t) ** (0.7 + 0.36 * t) + 0.35 * Math.max(0, 1 - y / 17)
 }
 
 // Great limbs push out on different sides at different heights, with hollows
@@ -281,7 +281,7 @@ function onSpray(s: Spray, u: number, t: number, lift: number) {
 // and sag; it dips behind the tips and loses short runs in the needles.
 function swags(kit: TownKit, seed: number) {
   const random = randomStream(seed + 780)
-  const strings = 34
+  const strings = 19
   for (let n = 0; n < strings; n++) {
     const base = 3.4 + 71 * ((n + random() * 0.9) / strings) ** 1.12
     const start = n * 2.4 + random() * 0.9
@@ -309,8 +309,8 @@ function swags(kit: TownKit, seed: number) {
 // thin along each one, so gold gathers in places and dissolves into needles.
 function sweeps(kit: TownKit, seed: number) {
   const random = randomStream(seed + 1291)
-  for (let n = 0; n < 13; n++) {
-    const base = 5 + 62 * ((n + random() * 0.8) / 13) ** 1.1
+  for (let n = 0; n < 8; n++) {
+    const base = 5 + 62 * ((n + random() * 0.8) / 8) ** 1.1
     const start = n * 2.4 + 0.6 + random(), hand = random() < 0.68 ? 1 : -1
     const arc = Math.min(3.6, (20 + random() * 16) / spread(base))
     const climb = (3.5 + random() * 5) * Math.min(1, spread(base) / 7)
@@ -326,6 +326,22 @@ function sweeps(kit: TownKit, seed: number) {
       const r = Math.min(treeRadius - 0.3, spread(y + lift) + limb(a, y + lift) - 0.35 + 0.4 * Math.sin(along * 1.1 + phase))
       kit.light(Math.sin(a) * r, y + lift, Math.cos(a) * r, 2.05 + swell * (0.35 + random() * 0.55))
     }
+  }
+}
+
+// Single bulbs on the outer boughs, spaced by the golden angle and jittered.
+// They read as separate points from the ridge, right up to the leader.
+function pinpoints(kit: TownKit, seed: number) {
+  const random = randomStream(seed + 1607), count = 760
+  for (let i = 0; i < count; i++) {
+    const y = 1.6 + 76 * (1 - Math.sqrt(1 - (i + random()) / count))
+    const a = i * 2.399963 + (random() - 0.5) * 0.5
+    const r = Math.min(treeRadius - 0.3, spread(y) + limb(a, y) - 0.1 + random() * 0.4)
+    const size = 2.52 + random() * 0.4
+    // Hollows between the limbs stay dark, and the skirt is sparser still.
+    const hollow = Math.sin(3 * a + y * 0.21) + Math.sin(5 * a - y * 0.33 + 2)
+    if (hollow < -0.75 || (y < 13 && random() < 0.45)) continue
+    kit.light(Math.sin(a) * r, y, Math.cos(a) * r, size)
   }
 }
 
@@ -372,10 +388,10 @@ export function greatFir(kit: TownKit, seed: number) {
   const decor = randomStream(seed + 392)
   const geometry = boughGeometry()
   const sprays = wiring.map((lamps, i) => kit.batch(i ? geometry.clone() : geometry, new T.MeshLambertMaterial({
-    ...foliage(seed + i * 97, lamps), side: T.DoubleSide, alphaTest: 0.36, alphaToCoverage: true, emissive: 0xffffff, emissiveIntensity: 2.3,
+    ...foliage(seed + i * 97, lamps), side: T.DoubleSide, alphaTest: 0.36, alphaToCoverage: true, emissive: 0xffffff, emissiveIntensity: 1.5, color: 0xa9b3a6,
   })))
   const unlit = kit.batch(geometry.clone(), new T.MeshLambertMaterial({
-    map: foliage(seed + 311, []).map, side: T.DoubleSide, alphaTest: 0.36, alphaToCoverage: true, emissive: 0x100a03,
+    map: foliage(seed + 311, []).map, side: T.DoubleSide, alphaTest: 0.36, alphaToCoverage: true, emissive: 0x0b0803, color: 0xa9b3a6,
   }))
   const snow = kit.batch(snowGeometry(), settledSnow(snowMask(seed + 71)))
   const glass = kit.batch(new T.SphereGeometry(0.5, 10, 6), blownGlass())
@@ -418,7 +434,7 @@ export function greatFir(kit: TownKit, seed: number) {
       s.y = Math.min(78.4, tipY + length * Math.sin(pitch))
       // Whole neighbourhoods of the tree stay unlit, not alternating bulbs.
       const patch = Math.sin(2 * angle + y * 0.31) + Math.sin(5 * angle - y * 0.19 + 1.4)
-      const lit = decor() < 0.5 + patch * 0.3 + 0.22 * Math.max(0, 1 - y / 16)
+      const lit = decor() < 0.56 + patch * 0.3 + 0.22 * Math.max(0, 1 - y / 16)
       const load = random() < (inner ? 0.14 : 0.52 + 0.2 * Math.sin(4 * angle + y * 0.5)) ? random() : 0
       place(f, s, inner ? 0xa9b8ad : random() < 0.5 ? 0xe4f2e0 : 0xf6f0d2, lit, load)
       for (const side of [-1, 1]) {
@@ -460,6 +476,7 @@ export function greatFir(kit: TownKit, seed: number) {
   }
   swags(kit, seed)
   sweeps(kit, seed)
+  pinpoints(kit, seed)
   compassStar(kit)
   return gifts(kit, seed, kit.banks)
 }

@@ -13,3 +13,4 @@ playwright-report/
 .opencode/package.json
 .opencode/bun.lock*
 .local/
+.dream-loop/

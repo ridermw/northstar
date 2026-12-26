@@ -4,21 +4,22 @@ import { Batch } from '../railway/batch.ts'
 import { annexLots, chapel, hall, marketLots, randomStream, streetLamps, townLots } from '../town/layout.ts'
 import { heightAt, railDistance } from '../environment/index.ts'
 import { bridgeDistance, channel, riverbank, serviceLights, shoreMesh, westHill } from './land.ts'
-import { bridgeCross } from '../railway/route.ts'
+import { bridgeCross, sampleTrack } from '../railway/route.ts'
 import { makePines, type Pine } from './pines.ts'
 import { elevation, harbor, waterside } from './harbor.ts'
 import { inletDistance } from '../coast.ts'
 import { fishRow, path, shelteredTrees, winterWalk } from './walk.ts'
+import { lookout } from './lodge.ts'
 
 const snow = 0xe0ebfa, slate=0x253044, timber=0x482324
 export const huts = [
-  [-55,223,1.1,.25],[-34,232,.83,-.12],[2,243,.84,.23],[14,252,.69,-.16],
-  [153,255,.92,-.42],[123,205,.92,-.15],[134,219,.77,.35],
-  [77,317,.79,-.46],[-27,301,.71,.22],[3,302,.87,.5],
-  [147,236,.89,-.45],[34,265,.7,-.19],
-  [112.7,199.2,.72,-.48],[132,198,.84,-.22],[142.4,204,1.04,-1.11],
-  [143.5,217,.8,-.23],[147.6,246,.69,-.22],[132,185,.79,-.33],
-  [-49,239,.7,.64],[-16,226,.91,-.2],[-61,282,.73,-.5],[-39,288,.82,.16],
+  [-55,223,.88,.25],[-34,232,.67,-.12],[2,243,.73,.23],[14,252,.61,-.16],
+  [153,255,.74,-.42],[123,205,.72,-.15],[134,219,.62,.35],
+  [77,317,.68,-.46],[-27,301,.61,.22],[3,302,.7,.5],
+  [147,236,.69,-.45],[34,265,.56,-.19],
+  [112.7,199.2,.59,-.48],[132,198,.65,-.22],[142.4,204,.8,-1.11],
+  [143.5,217,.8,-.23],[147.6,246,.56,-.22],[132,185,.61,-.33],
+  [-49,239,.6,.64],[-16,226,.73,-.2],[-61,282,.62,-.5],[-39,288,.66,.16],
 ]
 
 // Cabin foundations extend into the drifts on the downhill side of each site.
@@ -27,6 +28,7 @@ function cabin(b: Batch, x:number, y:number, z:number, scale:number, yaw:number)
   const style=Math.floor(Math.abs(1.3*x-z*.47))%5
   const lean=style===3?.72:style===0?-.48:0
   const pitch=[.77,.91,.68,.76,.83][style]
+  const frost=[0xb9c9e0,0x9fb5d0,0xacbdd1,0xc8d5e1,0x99aeca][style]
   const rise=4.1*Math.tan(pitch)
   function box(hex:number,dx:number,dy:number,dz:number,w:number,h:number,d:number,roll=0,lit=false) {
     b.box(hex,x+scale*(dx*c+dz*s),y+scale*dy,z+scale*(dz*c-dx*s),w*scale,h*scale,d*scale,yaw,roll,lit)
@@ -47,7 +49,7 @@ function cabin(b: Batch, x:number, y:number, z:number, scale:number, yaw:number)
     const run=4.1-dir*lean, angle=Math.atan2(rise,run), length=Math.hypot(run,rise)
     const roofX=lean+dir*(run/2+.28), roofY=ridge-rise/2-.28*Math.tan(angle)
     box(slate,roofX,roofY,0,length+.88,.37,11.6,-dir*angle)
-    box(snow,roofX,roofY+.43,0,length+.94,.5,11.68,-dir*angle)
+    box(frost,roofX,roofY+.43,0,length+.94,.5,11.68,-dir*angle)
     // The post projects 6 cm past the siding. Flush faces flicker on descent.
     box(timber,dir*3.88,3,0,.36,6,10.3)
     box(timber,dir*4.14,5.91,0,.49,.27,11.22)
@@ -135,6 +137,31 @@ export function grove(seed:number) {
     !point.some(t=>Math.hypot(p.x-t.x,p.z-t.z)<3.2)),...point,...young]
 }
 
+// Clumps of young spruce take root on either side of the bridge, where
+// the snow thins in the lee of the piers. Keep the service lamps visible.
+export function ravineGrove(seed:number, established:Pine[]) {
+  const trees:Pine[]=[], random=randomStream(seed+318)
+  for(const [offset,side,height] of [
+    [-55,7,12],[-30,10,16],[-9,8,10],[3,13,13],[29,7,11],[54,9,16],[75,8,12],[104,11,15],
+    [-50,-9,10],[-22,-8,13],[18,-7,11],[37,-13,17],[50,-8,12],[70,-9,16],[94,-12,18],
+  ]) {
+    for(let i=0;i<27;i++) {
+      const s=offset+(random()-.5)*15,d=side+(random()-.5)*9
+      const {position:p,forward:f}=sampleTrack(s)
+      const x=p.x-f.z*d,z=p.z+f.x*d,y=riverbank(x,z)
+      const h=Math.min(24.2-y,height*(.3+.81*random()**1.8))
+      if(y<-.4 || h<3 || Math.abs(d)<4.1+h*.31 || Math.hypot(x-99,z-321)<4)continue
+      if(Math.abs(riverbank(x+.53,z-.38)-y)>1.22)continue
+      if(serviceLights.some(l=>Math.hypot(l.x-x,l.z-z)<2.15+h*.14))continue
+      if(huts.some(([a,b,w])=>Math.hypot(x-a,z-b)<7.2*w+h*.15))continue
+      if(established.some(t=>Math.hypot(x-t.x,z-t.z)<.108*(t.h+h)+.39))continue
+      if(trees.some(t=>Math.hypot(x-t.x,z-t.z)<.117*(t.h+h)+.52))continue
+      trees.push({x,y,z,h})
+    }
+  }
+  return trees
+}
+
 export function townPines(seed:number) {
   const houses=townLots(seed)
   const lamps=streetLamps(houses,seed).map(p=>({...p,halfX:.85,halfZ:.85}))
@@ -177,8 +204,10 @@ export function createValley({scene,seed}: Context, low:boolean, bankTrees:Pine[
   for (const [x,z,scale,angle] of waterside) litCabin(houses,x,elevation(x,z)+.37,z,scale,angle)
   for (const [x,z,y,scale,angle] of fishRow) litCabin(houses,x,y,z,scale,angle)
   chapelOnPoint(houses,windows)
+  lookout(houses,windows)
   winterWalk(houses,windows)
   group.add(westHill(seed,trees,houses,litCabin), snowRocks(seed), lanterns(windows,seed))
+  trees.push(...ravineGrove(seed,trees))
   const pines=makePines(low?trees.filter((_,idx)=>idx%2===0):trees,seed)
   houses.finish(group,new T.MeshLambertMaterial())
   group.add(land,pines)

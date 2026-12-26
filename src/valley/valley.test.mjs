@@ -10,11 +10,46 @@ import { BRIDGE_HALF, routeLength, sampleTrack, trainPose } from '../railway/rou
 import { inspectionLamps, piers } from '../railway/viaduct.ts'
 import { bridgeDistance, channel, riverbank, serviceLights, shoreMesh, westHill } from './land.ts'
 import { docks, elevation, landing, waterside } from './harbor.ts'
-import { grove, huts, townPines } from './index.ts'
+import { grove, huts, ravineGrove, townPines } from './index.ts'
+import { lookout, terraceDistance, terraceHeight } from './lodge.ts'
 import { fishRow, path, stepsToPier, shelteredTrees } from './walk.ts'
 import { streetLamps, townLots } from '../town/layout.ts'
 
 const seed = 1225
+
+test('young spruce clusters leave room for the train, lamps and cabin eaves', () => {
+  for(const worldSeed of [seed,1,42,150]) {
+    const older=grove(worldSeed), saplings=ravineGrove(worldSeed,older)
+    assert.deepEqual(saplings,ravineGrove(worldSeed,older))
+    assert.ok(saplings.length>=75)
+    for(const {x,y,z,h} of saplings) {
+      assert.equal(y,riverbank(x,z))
+      assert.ok(y+h<=24.21 && bridgeDistance(x,z)>.31*h+4.1)
+      assert.ok(serviceLights.every(l=>Math.hypot(x-l.x,z-l.z)>2.15+.14*h))
+      assert.ok(huts.every(([u,v,s])=>Math.hypot(x-u,z-v)>7.2*s+.15*h))
+      assert.ok(older.every(t=>Math.hypot(t.x-x,t.z-z)>.108*(t.h+h)+.39))
+    }
+  }
+})
+
+test('the lookout rests on its terrace with the surrounding cottages and trees below the eaves', () => {
+  const boxes=[], lights=[], trees=[], plots=[]
+  lookout({box:(...args)=>boxes.push(args)},lights)
+  const [,cx,cy,cz,w,h,d,yaw]=boxes[0]
+  const hill=westHill(seed,trees,null,(_,x,y,z,size)=>plots.push({x,z,size}))
+  assert.ok(plots.every(p=>terraceDistance(p.x,p.z)>7.3*p.size))
+  assert.ok(trees.every(t=>terraceDistance(t.x,t.z)>8))
+  const pos=hill.geometry.getAttribute('position')
+  let samples=0
+  for(let i=0;i<pos.count;i++) {
+    const x=pos.getX(i)-cx,z=pos.getZ(i)-cz
+    if(Math.abs(x*Math.cos(yaw)-z*Math.sin(yaw))>w/2 || Math.abs(x*Math.sin(yaw)+z*Math.cos(yaw))>d/2)continue
+    assert.ok(pos.getY(i)>cy-h/2 && pos.getY(i)<terraceHeight+.56)
+    samples++
+  }
+  assert.ok(samples>140 && lights.length>=18)
+  hill.geometry.dispose();hill.material.dispose()
+})
 
 test('the curved crossing stays clear of the slope, tree crowns and service lamps', () => {
   const bankTrees=[]

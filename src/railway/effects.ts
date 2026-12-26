@@ -40,7 +40,7 @@ function headlight(root: THREE.Group, engine: THREE.Group) {
     const offset = Math.abs(z) - 1.03
     const rail = Math.exp(-480 * offset ** 2)
     const marker = Math.exp(-1.4 * offset ** 2 - (x / 4) ** 2)
-    return [1, (0.41 * beam + 0.7 * rail + 0.24 * marker) * falloff * Math.min(1, (1 - Math.abs(v)) * 6)]
+    return [1, (0.3 * beam + 0.52 * rail + 0.21 * marker) * falloff * Math.min(1, (1 - Math.abs(v)) * 6)]
   })
   const spill = new THREE.Mesh(new THREE.PlaneGeometry(span, 2 * width, segments), new THREE.MeshBasicMaterial({
     map: spillMap, color: 0xffab54, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -154,7 +154,7 @@ export function buildEffects(root: THREE.Group, engine: THREE.Group, camera: THR
   const spill = headlight(root, engine), beam = scattering(root, camera, seed)
   const frequency = 10, count = 132
   const steam = billboards(root, camera, count * 2, vaporAtlas(seed), false)
-  const tone = new THREE.Color(), silver = new THREE.Color(0xc1c7ce), cold = new THREE.Color(0x8999b1)
+  const tone = new THREE.Color(), silver = new THREE.Color(0xdce1e7), cold = new THREE.Color(0x9cabc2)
   const sight = new THREE.Vector3(), offset = new THREE.Vector3()
   function opacityScale(point: THREE.Vector3, age: number) {
     // A near billow spans many pixels. Thin the overlapping layers in view
@@ -205,14 +205,19 @@ export function buildEffects(root: THREE.Group, engine: THREE.Group, camera: THR
       // exhaust crossing the inlet, without tying its opacity to the camera.
       const exposure = THREE.MathUtils.smoothstep(p.x, 20, 80) * THREE.MathUtils.smoothstep(p.z, 225, 280)
       const shear = exposure * THREE.MathUtils.smoothstep(age, 0.32, 1.85)
-      const radius = (0.61 + 1.79 * age ** 0.64) * (0.83 + 0.27 * pulse + 0.15 * Math.cos(billow))
+      // Sheltered steam rises and expands before the inlet wind tears it
+      // apart. Ease in after emission, leaving the stack mouth unobstructed.
+      const rise = (1 - shear) * draft * THREE.MathUtils.smoothstep(age, 0, 2.6)
+      p.y += rise * (1.75 + 0.73 * packet)
+      const radius = (0.61 + 1.79 * age ** 0.64) * (0.83 + 0.27 * pulse + 0.15 * Math.cos(billow) + 0.08 * rise)
         * (1 - mixing * (0.23 - 0.19 * packet) - shear * (0.22 - 0.15 * pulse))
-      // Turbulence thins the gaps first. A persistent veil between the lobes
-      // carries the plume over the last coaches even between exhaust pulses.
-      const dilution = (1 - mixing * (0.74 - 0.43 * packet ** 2)) / (1 + (age / 6.8) ** 2)
-      const gaps = 1 - shear * (0.97 - 0.2 * pulse ** 2)
-      const alpha = draft * dilution * gaps * (0.63 + 0.37 * pulse) * (1 - life ** 2) ** 2 * Math.min(1, age * 10)
-      tone.copy(cold).lerp(silver, 0.42 + 0.35 * Math.exp(-age * 1.8))
+      // Let the last, thin eddies dissipate first. Keep denser lobes intact
+      // over the coaches rather than spreading a translucent veil over town.
+      const dilution = (1 - mixing * (0.79 - 0.65 * packet ** 2)) / (1 + (age / 6.8) ** 2)
+      const gaps = 1 - shear * (0.89 + 0.08 * THREE.MathUtils.smoothstep(age, 3, 6) - 0.2 * pulse ** 2)
+      const fade = (1 - life ** 2) ** 2 * (1 - THREE.MathUtils.smoothstep(age, 7.6, 11.5))
+      const alpha = draft * dilution * gaps * (0.63 + 0.37 * pulse) * fade * Math.min(1, age * 10) * (1 + 0.16 * rise)
+      tone.copy(cold).lerp(silver, 0.42 + 0.35 * Math.exp(-age * 1.8)).multiplyScalar(1 - 0.38 * mixing)
       const a = 0.42 * Math.sin(swirl) + 0.22 * Math.sin(billow)
       steam.set(i * 2, p, radius * 1.09, radius, a, tone, alpha * opacityScale(p, age), born)
       const rollRadius = radius * Math.min(0.7, age * 0.65)

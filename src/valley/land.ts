@@ -4,6 +4,8 @@ import { inspectionLamps, piers } from '../railway/viaduct.ts'
 import {randomStream} from '../town/layout.ts'
 import type { Batch } from '../railway/batch.ts'
 import type { Pine } from './pines.ts'
+import { terraceDistance, terraceHeight } from './lodge.ts'
+import { surface } from '../materials.ts'
 
 const smooth = T.MathUtils.smoothstep
 
@@ -114,7 +116,8 @@ export function bridgeDistance(x: number, z: number) {
 export function shoreMesh(seed: number) {
   const random = randomStream(seed + 33)
   const mesh = new T.PlaneGeometry(344, 220, 232, 154).rotateX(-Math.PI / 2).translate(36, 0, 250)
-  const pos = mesh.getAttribute('position')
+  const pos = mesh.getAttribute('position'), uv = mesh.getAttribute('uv')
+  const powder=surface('powder')
   const colors = new Float32Array(pos.count * 3)
   const c = new T.Color(), rock = new T.Color(0x4d4c59)
   const lamps=serviceLights.map(l=>({...l,y:l.y+3.12*l.scale}))
@@ -122,6 +125,7 @@ export function shoreMesh(seed: number) {
     const x = pos.getX(i), z = pos.getZ(i)
     const y = riverbank(x, z)
     pos.setY(i, y)
+    if(powder)uv.setXY(i,(x+.27*z+.4*y)/7.8,(z-.27*x-.52*y)/7.8)
     const wall = Math.hypot(y - riverbank(x+.9,z),y - riverbank(x,z+.9))
     const shadow = smooth(x,70,104)*(1-smooth(z,250,285))
     const cross=bridgeCross(x,z), distance = Math.abs(cross)
@@ -133,14 +137,15 @@ export function shoreMesh(seed: number) {
       const along=bridgeStation(x,z)
       const dark=pierDistance(along)
       const joint=Math.hypot(Math.max(0,dark-2.3),Math.max(0,distance-3.5))
-      c.multiplyScalar(.49+.51*smooth(joint,0,3.65))
+      const canopy=.5+.5*Math.sin(.43*along+1.16*Math.sin(.18*cross)+.26*cleft)
+      c.multiplyScalar((.42+.58*smooth(joint,0,4.8))*(1-(.09+.29*canopy)*(1-smooth(distance,11,24))))
       let warm=0
       for(const lamp of lamps) {
         const dx=x-lamp.x, dz=z-lamp.z, r2=dx*dx+dz*dz
         if(r2>144)continue
         const dy=lamp.y-y
         const facing=smooth(dy,-.5,2)
-        warm+=facing*lamp.power*(1-smooth(r2,35,144))/(1+.079*r2+.046*(dy-3)**2)
+        warm+=facing*lamp.power*(1-smooth(r2,18,115))/(1+.118*r2+.046*(dy-3)**2)
       }
       for(const source of inspectionLamps) {
         const dx=along-source.station
@@ -150,16 +155,25 @@ export function shoreMesh(seed: number) {
       }
       warm*=smooth(y,-7,-1)*(.87+.1*cleft)*(1-.73*smooth(wall,.42,1.8))
       c.multiplyScalar(1-.25*smooth(warm,0,.43))
-      c.r+=warm*1.7
-      c.g+=warm*.46
-      c.b+=warm*.033
+      c.r+=warm*1.59
+      c.g+=warm*.505
+      c.b+=warm*.084
     }
     c.toArray(colors,i*3)
   }
   mesh.setAttribute('color',new T.BufferAttribute(colors,3))
   mesh.computeVertexNormals()
   trimSubmerged(mesh)
-  const ground = new T.Mesh(mesh,new T.MeshLambertMaterial({vertexColors:true}))
+  const material=new T.MeshLambertMaterial({vertexColors:true})
+  if(powder) {
+    material.map=powder.color
+    material.color.setScalar(1.97)
+    material.normalMap=powder.normal
+    material.normalScale.setScalar(.62)
+    material.aoMap=powder.arm
+    material.aoMapIntensity=.22
+  }
+  const ground = new T.Mesh(mesh,material)
   ground.name='Ravine snow'
   return ground
 }
@@ -172,7 +186,15 @@ export function hillside(x:number,z:number) {
   const ridge=1-xx*xx-zz*zz
   const folds=1.52*Math.sin(.21*x+.16*z)+.83*Math.cos(.41*z-.06*x)
   const apron=27+12*Math.cos(z*.027)+2.8*Math.sin(x*.131)
-  return -12+smooth(ridge+.023*folds,-.03,.91)*(apron+folds)
+  const slope=-12+smooth(ridge+.023*folds,-.03,.91)*(apron+folds)
+  const r=terraceDistance(x,z)
+  const bluff=T.MathUtils.lerp(terraceHeight+.18*folds,slope,smooth(r,1.2,32+2.1*folds))
+  // Broken shelves carry snow and small groups of firs above the water.
+  const joint=.73*folds+1.18*Math.sin(.31*z-.27*x)+.58*Math.cos(.63*x+.47*z)
+  const stratum=(bluff+joint)/6.1, bed=Math.floor(stratum)
+  const shelf=6.1*(bed+smooth(stratum-bed,.28,.72))-joint
+  const edge=smooth(r,2,8)*(1-smooth(r,28,41))*smooth(bluff,-8,4)
+  return T.MathUtils.lerp(bluff,shelf,.9*edge)
 }
 
 type Cottage = (batch:Batch,x:number,y:number,z:number,scale:number,yaw:number)=>void
@@ -181,33 +203,41 @@ export function westHill(seed:number, trees:Pine[], houses:Batch, cabin:Cottage)
   const rand=randomStream(seed+784)
   const ground=new T.PlaneGeometry(136,336,68,168).rotateX(-Math.PI/2).translate(-227,0,15)
   const pos=ground.getAttribute('position')
-  const colors:number[]=[],shade=new T.Color()
+  const colors:number[]=[],shade=new T.Color(),slate=new T.Color(0x394860)
   const plots:number[][]=[]
   for (let i=0;i<280;i++) {
     const x=-267+60*rand(),z=-115+260*rand(),y=hillside(x,z)
-    const size=.72+rand()*.51
+    const size=.58+rand()*.37
     if(y<.2 || plots.some(([px,pz])=>Math.hypot(px-x,pz-z)<15)) continue
     plots.push([x,z,y,size,.18+rand()*.85])
   }
+  const cottages=plots.filter(([x,z])=>terraceDistance(x,z)>9.5)
   for(let i=0;i<pos.count;i++) {
     const x=pos.getX(i),z=pos.getZ(i)
     let y=hillside(x,z),range=Infinity
-    const wall = Math.abs(y-hillside(x+1,z))
-    for(const [px,pz,level,size] of plots) {
+    const wall = Math.hypot(y-hillside(x+1,z),y-hillside(x,z+1))
+    for(const [px,pz,level,size] of cottages) {
       const r2=(x-px)**2+(z-pz)**2
       range=Math.min(range,r2)
       // Terrace the slope instead of cutting through the downhill windows.
       if (r2<120) y=T.MathUtils.lerp(level,y,smooth(Math.sqrt(r2),5.8*size,10.9))
     }
     pos.setY(i,y)
-    shade.setHex(wall>1.11 ? 0x65728a : 0xcbd7e5).multiplyScalar((.56+.32*rand())*(.43+.57*smooth(range,9,48)))
+    const distance=terraceDistance(x,z)
+    range=Math.min(range,distance*distance)
+    const vein=Math.sin(x*.68+z*.37)+.55*Math.cos(z*.88-x*.39)
+    shade.setHex(0xbac9e4).lerp(slate,smooth(wall+.24*vein,.65,1.78))
+    shade.multiplyScalar((.45+.36*rand()+.11*vein)*(.43+.57*smooth(range,9,48)))
     colors.push(shade.r,shade.g,shade.b)
-    if(y>-.2 && range>70 && x< -192 && rand()<.2)trees.push({x,y,z,h:4+rand()*13})
+    if(y>-.2 && range>70 && x< -179 && wall<2.6) {
+      const patch=.5+.5*Math.cos(x*.41+.74*Math.sin(z*.32)+.24*z)
+      if(rand()<.07+.31*patch)trees.push({x,y,z,h:3+rand()*(wall>1?7:13)})
+    }
   }
   ground.setAttribute('color',new T.Float32BufferAttribute(colors,3))
   ground.computeVertexNormals()
   trimSubmerged(ground)
-  for(const [x,z,y,size,yaw] of plots) cabin(houses,x,y+.9,z,size,yaw)
+  for(const [x,z,y,size,yaw] of cottages) cabin(houses,x,y+.9,z,size,yaw)
   const mesh=new T.Mesh(ground,new T.MeshLambertMaterial({vertexColors:true}))
   mesh.name='Hillside cottages'
   return mesh

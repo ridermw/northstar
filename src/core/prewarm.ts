@@ -3,8 +3,12 @@ import { surface } from '../materials.ts'
 
 // The facing enters the train camera before the vaults. Borrow only complete
 // sets from this world's bank; the bank still owns their lifetime.
-export function createBridgePrewarm(renderer: WebGLRenderer) {
-  const queue = [surface('stone'), surface('granite')].flatMap(set =>
+export function createSurfacePrewarm(renderer: WebGLRenderer) {
+  const sets = [surface('stone'), surface('granite')]
+  // The handoff material falls back to the plain coat if either scan is missing.
+  const fleece = surface('fleece'), wool = surface('wool')
+  if (fleece && wool) sets.push(fleece, wool)
+  const queue = sets.flatMap(set =>
     set ? [set.arm, set.normal, set.color] : [])
   if (!queue.length) return
 
@@ -25,7 +29,7 @@ export function createBridgePrewarm(renderer: WebGLRenderer) {
       return queue.length === 0
     } catch (error) {
       // A speculative upload must not stop playback. Let normal rendering retry.
-      console.warn('Skipping viaduct texture warmup', error)
+      console.warn('Skipping surface texture warmup', error)
       return true
     }
   }

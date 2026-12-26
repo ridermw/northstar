@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { hearthlight } from './hearth.ts'
 import { physical } from './finish.ts'
 import { treeRadius } from './layout.ts'
 
@@ -209,7 +210,7 @@ function lightMaterial(time: T.IUniform<number>) {
         float minimum = lamp.z > 0.5 ? mix(2.6, 3.8 + 1.8 * smoothstep(2.5, 2.7, lamp.x), strand) : 3.5;
         float maximum = lamp.z > 0.5 && lamp.x < 10.0 ? 64.0 : 180.0;
         // The star keeps a readable size from the ridge at any resolution.
-        if (lamp.x > 10.0) minimum = height * 0.066;
+        if (lamp.x > 10.0) minimum = height * 0.074;
         pixels = clamp(size, lamp.x > 0.0 ? minimum : 1.0, max(maximum, minimum));
         gl_PointSize = pixels;
         float flicker = lamp.x < 0.0 ? 1.0 : 0.94 + 0.12 * sin(time * 2.1 + lamp.y * 80.0);
@@ -221,8 +222,8 @@ function lightMaterial(time: T.IUniform<number>) {
           float chosen = smoothstep(0.66, 0.74, fract(lamp.y * 91.7) + 0.34 * smoothstep(2.3, 2.75, lamp.x));
           vec2 outward = normalize(position.xz + 0.001), eye = normalize(cameraPosition.xz - position.xz);
           float limb = smoothstep(0.02, 0.5, dot(outward, eye));
-          light.z *= mix(1.0, mix(0.42, 1.25, chosen) * mix(0.42, 1.0, limb), ridge);
-          pixels *= 1.0 + ridge * chosen * strand * (0.8 + 0.9 * fract(lamp.y * 37.3));
+          light.z *= mix(1.0, mix(0.22, 1.6, chosen) * mix(0.4, 1.0, limb), ridge);
+          pixels *= 1.0 + ridge * chosen * strand * (0.6 + 0.8 * fract(lamp.y * 37.3));
           gl_PointSize = pixels;
         }
         distant = smoothstep(120.0, 330.0, depth);
@@ -245,21 +246,24 @@ function lightMaterial(time: T.IUniform<number>) {
         } else if (light.w > 0.5 && light.x < 10.0) {
           // Champagne pin light: a hard filament and a restrained halo.
           vec3 wick = vec3(1.0, 0.7 + 0.12 * light.y, 0.27 + 0.2 * light.y);
-          wick = mix(wick, vec3(1.0, 0.56 + 0.16 * light.y, 0.13 + 0.14 * light.y), 0.3 + 0.7 * distant);
-          float bulb = max(0.13, 1.25 / pixels);
+          wick = mix(wick, vec3(1.0, 0.7 + 0.14 * light.y, 0.33 + 0.2 * light.y), 0.3 + 0.7 * distant);
+          float bulb = max(0.13, mix(1.25, 1.7, distant) / pixels);
           rgb = wick * (1.0 - smoothstep(bulb * 0.55, bulb, r));
-          rgb += vec3(1.0, 0.53, 0.15) * halo * 0.5;
+          rgb += vec3(1.0, 0.53, 0.15) * halo * mix(0.4, 0.22, distant);
         } else {
           rgb += vec3(1.0, 0.89, 0.63) * (1.0 - smoothstep(0.045, 0.24, r));
           if (light.x > 10.0) {
-            // Four fine rays, with the north one twice as long.
+            // Four fine rays, the north one twice as long, with four short
+            // diagonals between them. Each tapers to its own point.
             float up = 1.0 - 2.0 * gl_PointCoord.y;
             // Rays never fall below about a pixel, however small the point.
             float fine = min(70.0, pixels * 0.62);
             float north = exp(-uv.x * fine) * max(0.0, 1.0 - uv.y / (up > 0.0 ? 1.0 : 0.5));
             float east = exp(-uv.y * fine) * max(0.0, 1.0 - uv.x / 0.5);
+            vec2 turned = vec2(uv.x + uv.y, abs(uv.x - uv.y)) * 0.7071;
+            float diagonal = exp(-turned.y * fine * 1.3) * max(0.0, 1.0 - turned.x / 0.46);
             rgb = vec3(1.0, 0.86, 0.56) * (1.0 - smoothstep(0.4, 1.0, r / max(0.1, 3.4 / pixels)));
-            rgb += gold * (0.8 * halo * halo + 1.15 * (north + east));
+            rgb += gold * (0.55 * halo * halo + 1.15 * (north + east) + 0.8 * diagonal);
           }
         }
         gl_FragColor = vec4(rgb * light.z, 1.0);
@@ -321,6 +325,7 @@ export class TownKit {
   glow = this.batch(new T.OctahedronGeometry(0.5), new T.MeshBasicMaterial())
 
   batch(geometry: T.BufferGeometry, material: T.Material = this.surface) {
+    hearthlight(material)
     const batch = new Batch(geometry, material)
     this.batches.push(batch)
     return batch
@@ -370,28 +375,31 @@ export class Frame {
   z: number
   yaw: number
   kit: TownKit
+  readonly k: number
   private c: number
   private s: number
 
-  constructor(kit: TownKit, x = 0, y = 0, z = 0, yaw = 0) {
+  constructor(kit: TownKit, x = 0, y = 0, z = 0, yaw = 0, k = 1) {
     this.kit = kit
+    this.k = k
     this.x = x
     this.y = y
     this.z = z
     this.yaw = yaw
-    this.c = Math.cos(yaw)
-    this.s = Math.sin(yaw)
+    // Folding the scale into the axes keeps every local offset in proportion.
+    this.c = Math.cos(yaw) * k
+    this.s = Math.sin(yaw) * k
   }
 
   at(x: number, y: number, z: number, yaw = 0) {
-    return new Frame(this.kit, this.x + this.c * x + this.s * z, this.y + y,
-      this.z - this.s * x + this.c * z, this.yaw + yaw)
+    return new Frame(this.kit, this.x + this.c * x + this.s * z, this.y + y * this.k,
+      this.z - this.s * x + this.c * z, this.yaw + yaw, this.k)
   }
 
   put(batch: Batch, color: number, x: number, y: number, z: number, w: number, h: number, d: number,
       roll = 0, pitch = 0) {
-    batch.add(color, this.x + this.c * x + this.s * z, this.y + y, this.z - this.s * x + this.c * z,
-      w, h, d, this.yaw, roll, pitch)
+    batch.add(color, this.x + this.c * x + this.s * z, this.y + y * this.k, this.z - this.s * x + this.c * z,
+      w * this.k, h * this.k, d * this.k, this.yaw, roll, pitch)
   }
 
   box(color: number, x: number, y: number, z: number, w: number, h: number, d: number, roll = 0) {
@@ -399,6 +407,6 @@ export class Frame {
   }
 
   light(x: number, y: number, z: number, size: number) {
-    this.kit.light(this.x + this.c * x + this.s * z, this.y + y, this.z - this.s * x + this.c * z, size)
+    this.kit.light(this.x + this.c * x + this.s * z, this.y + y * this.k, this.z - this.s * x + this.c * z, size * this.k)
   }
 }

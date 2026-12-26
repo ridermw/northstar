@@ -11,6 +11,8 @@ const spans = piers.slice(1).map((end, i) => {
 })
 const snow = 0xeff7ff, coping = 0x8a93a0, cutStone = 0x685f61
 const spring = 15.8, depth = 2.82, rise = 9.55, voussoirs = 33
+// Weathered stone absorbs more of the lamp's amber than the surrounding snow.
+const stoneBounce = 0.65
 type Point = [number, number, number]
 type SnowLedge = { left: Point; right: Point; side: number; frost: number }
 type ViaductSurfaces = { walls?: Surface; lining?: Surface }
@@ -124,12 +126,12 @@ function vaults(b: Batch) {
         const wash = throwLight * (course + bounce + 0.48 * ceiling) * (1 - THREE.MathUtils.smoothstep(distance, 5.7, 7.75))
         // Roll off the hottest granite directly behind the glass. The coarse
         // fallback courses otherwise lose their joints in the lamp core.
-        const amber = wash / (1 + (wash / 83) ** 2)
+        const amber = stoneBounce * wash / (1 + (wash / 83) ** 2)
         const wet = 1 - 0.42 * Math.exp(-((y - 5.6) ** 2) / 5)
         const sky = (0.56 + 0.91 * (z / depth) ** 2) * (0.8 + 0.13 * Math.sin(x + bay)) * wet
         const twilight = 0.25 + 0.75 * Math.abs(Math.cos(bay * 2.3 + 0.3))
         const rim = twilight * Math.max(0, z / depth) ** 3 * (1.23 + 0.37 * Math.cos(length * 1.3))
-        colors.push(sky + 1.42 * amber + rim, sky * 1.12 + 0.39 * amber + rim, sky * 1.55 + 0.061 * amber + 1.34 * rim)
+        colors.push(sky + 1.42 * amber + rim, sky * 1.12 + 0.52 * amber + rim, sky * 1.55 + 0.125 * amber + 1.34 * rim)
         if (row && j) indices.push(i - slices - 2, i - slices - 1, i, i, i - 1, i - slices - 2)
       }
     })
@@ -164,11 +166,12 @@ function arch(random: () => number, ledges: SnowLedge[]) {
       positions.push(...p)
       const streak = Math.sin(p[0] * 0.84) + 0.72 * Math.cos(p[0] * 3.7 + p[1] * 0.16)
       const damp = 0.32 * Math.max(0, streak) + 0.31 * Math.exp(-((p[1] - 4) ** 2) / 9)
-      const value = shade * (1.08 - damp)
-      const ochre = surface === 'block' && pale ? 0.42 : 0.11
+      const patina = Math.sin(1.66 * p[0] + p[1] * 1.81) * Math.cos(p[1] * 3.78 - 0.48 * p[0])
+      const value = shade * (1.08 - damp) * (surface === 'bevel' ? 0.69 : 1.08 + 0.26 * patina)
+      const ochre = surface === 'block' && pale ? 0.35 : 0.11
       const reflected = surface === 'bevel' ? 0 : reflectedLight(p) * (0.93 - 0.48 * damp)
-      const light = spill + reflected
-      colors.push(value * (1 + ochre) + light, value * 1.13 + 0.29 * light, value * (1.35 + damp * 0.44 - 0.45 * ochre) + 0.045 * light)
+      const light = stoneBounce * (spill + reflected)
+      colors.push(value * (1 + ochre) + light, value * 1.13 + 0.38 * light, value * (1.35 + damp * 0.44 - 0.45 * ochre) + 0.096 * light)
       if (surface === 'block' || surface === 'bevel') uvs.push(u + (p === a || p === d ? 0 : 0.114), v + (p === a || p === b ? 0 : 0.078))
       else if (surface === 'edge') uvs.push(p[2] / 4.2, (p[1] + Math.abs(p[0])) / 4.2)
       else uvs.push(p[0] / 4.2, p[1] / 4.2)
@@ -199,13 +202,13 @@ function arch(random: () => number, ledges: SnowLedge[]) {
         const size = key ? 1.68 : 1.14 + 0.13 * random()
         const chip = 0.5 + 0.5 * Math.sin(center * 3.17 + i * 14.9 + sign)
         const start = a + 0.003 + 0.004 * chip, end = b - 0.006 + 0.003 * chip
-        const shade = key ? 3.3 : 1.54 + random() * 0.93
+        const shade = key ? 3.4 : 1.24 + random() * 1.65
         const nick = 0.025 + 0.11 * chip ** 4
         quad(stone(start, nick, face), stone(start, size, face), stone(end, size, face), stone(end, 0, face), shade, 'block')
         // Angle the cut back to a narrow recessed seam on both shoulders.
         for (const [edge, angle] of [[a, start], [b, end]]) {
           const recess = z + 0.1 * sign
-          quad(stone(edge, 0, recess), stone(edge, size, recess), stone(angle, size, face), stone(angle, 0, face), 0.54, 'block')
+          quad(stone(edge, 0, recess), stone(edge, size, recess), stone(angle, size, face), stone(angle, 0, face), 0.32, 'block')
         }
         const lamp = inspectionLights.get(bay)
         const shoulder = Math.max(0, -Math.cos((a + b) / 2))
@@ -300,11 +303,16 @@ function snowMantle(bridge: THREE.Group, random: () => number, ledges: SnowLedge
       const drift = Math.max(0, Math.sin(x * 1.33) + Math.cos(x * 0.42))
       const base = 29.51 - random() ** 4 * 0.13 - drift * 0.16
       const crust = 1.25 + random() * 0.16
+      // Soot settles in scoured hollows. Vary the two shoulders independently
+      // without consuming random draws or moving the icicles.
+      const wind = Math.sin(x * 0.56 + side) + 0.82 * Math.cos(x * 1.02) + 0.5 * Math.sin(x * 3.75 - side)
+      const soot = 0.12 + 0.55 * THREE.MathUtils.smoothstep(wind + 1.8 * ridge, -1, 1.98)
       vertices.push(x, 29.55, 2.19 * side, x, 29.96 + ridge, 2.63 * side,
         x, 30.07 + ridge, 2.99 * side, x, 29.99 + ridge, (lip - 0.1) * side,
         x, 29.84 + ridge, lip * side, x, base, (lip - 0.06) * side, x, base + 0.06, 3.11 * side)
-      for (const shade of [0.47, 1, crust, crust, 1.26, 0.78, 0.24]) {
-        colors.push(0.88 * shade, 0.96 * shade, 1.07 * shade)
+      const lipShade = Math.max(0.08, soot + 0.11 * Math.sin(x * 6.65 + ridge) + 0.045 * Math.cos(x * 9.37))
+      for (const shade of [0.29 * soot, 0.74 * soot, crust * soot, crust * lipShade, lipShade, 0.72 * lipShade, 0.2 * soot]) {
+        colors.push(0.91 * shade, 0.97 * shade, 1.06 * shade)
       }
       if (i) {
         for (let j = 0; j < 6; j++) indices.push(last + j, last + j + 1, p + j, last + j + 1, p + j + 1, p + j)
@@ -354,10 +362,10 @@ function masonry(scans: Surface | undefined, fallback: () => THREE.Texture, shel
   const settings = { side: THREE.DoubleSide, vertexColors: true } as const
   if (!scans) return new THREE.MeshLambertMaterial({ ...settings, map: fallback() })
   // UVs carry the world-space repeat. The bootstrapper owns all three maps.
-  const relief = sheltered ? 0.8 : 1.24
+  const relief = sheltered ? 0.71 : 0.91
   return new THREE.MeshStandardMaterial({
     ...settings,
-    color: sheltered ? new THREE.Color(1.26, 1.7, 2.2) : new THREE.Color(2.4, 2.85, 3.8),
+    color: sheltered ? new THREE.Color(1.37, 1.76, 2.18) : new THREE.Color(3.16, 3.22, 3.66),
     map: scans.color, normalMap: scans.normal, normalScale: new THREE.Vector2(relief, relief),
     aoMap: scans.arm, aoMapIntensity: 0.7, roughnessMap: scans.arm,
     roughness: sheltered ? 0.77 : 0.84, metalness: 0,
@@ -436,9 +444,9 @@ function crossing(parent: THREE.Group, stone: THREE.Material, seed: number, rand
       }
       pierTrim(b, x, side)
       b.box(coping, x, 27.96, side * 3.08, 1.86, 0.68, 0.81)
-      b.box(snow, x, 28.38, side * 3.2, 1.98, 0.17, 0.82)
+      b.box(0x9caabd, x, 28.38, side * 3.2, 1.98, 0.17, 0.82)
       b.box(coping, x, 29.46, side * 2.94, 1.2, 0.86, 0.83)
-      b.oval(snow, x, 29.91, side * 2.98, 0.77, 0.35, 0.61)
+      b.oval(0x94a2ba, x, 29.91, side * 2.98, 0.77, 0.35, 0.61)
     }
   }
   // Only the east end needs short sections. The overlap covers the outer
@@ -447,8 +455,8 @@ function crossing(parent: THREE.Group, stone: THREE.Material, seed: number, rand
     const x = (start + end) / 2, w = end - start + 0.064
     b.box(cutStone, x, 28.82, 0, w, 0.8, 6.1)
     b.box(coping, x, 28.48, 0, w, 0.3, 6.42)
-    b.box(0x848998, x, 28.67, 0, w, 0.083, 6.47)
-    b.box(snow, x, 29.38, 0, w, 0.38, 5.87)
+    b.box(0x5e5f68, x, 28.67, 0, w, 0.083, 6.47)
+    b.box(0x747b89, x, 29.38, 0, w, 0.38, 5.87)
     b.box(0x443e42, x, 29.55, 0, w, 0.16, 3.14)
     for (const side of [-1, 1]) b.box(coping, x, 29.45, side * 2.88, w, 0.58, 0.54)
   }
@@ -460,7 +468,7 @@ function crossing(parent: THREE.Group, stone: THREE.Material, seed: number, rand
       const x = (i + 0.5) * l / count - BRIDGE_HALF
       b.box(cutStone, x, 28.1, side * 2.96, 0.56, 0.47, 0.37)
       const deposit = Math.sin(x * 0.88) * 0.6 + Math.cos(x * 0.32) + random()
-      if (deposit > 0.56) b.oval(snow, x, 28.7, side * 3.16, 0.53 + random() * 0.68, 0.07 * deposit, 0.19)
+      if (deposit > 0.56) b.oval(0x969ca3, x, 28.7, side * 3.16, 0.53 + random() * 0.68, 0.07 * deposit, 0.19)
     }
   }
   snowMantle(bridge, random, ledges)
@@ -509,7 +517,10 @@ export function buildRailway(parent: THREE.Group, seed: number, surfaces: Viaduc
     b.box(0x493934, p.x, RAIL_Y - 0.3, p.z, 0.31, 0.19, 3.02, yaw)
     if (i % 3 === 0) {
       for (const side of [-1.03, 1.03]) {
-        b.box(0xb5b7c4, p.x - f.z * side, RAIL_Y - 0.106, p.z + f.x * side, 2.87, 0.212, 0.17, yaw)
+        const plate = Math.sin(0.64 * d + side) + Math.cos(d * 1.3)
+        const worn = plate > 0.84 ? 0x969ba6 : plate < -0.55 ? 0x5b5a62 : 0x777780
+        const steel = Math.min(d, routeLength - d) > BRIDGE_HALF ? 0xb5b7c4 : worn
+        b.box(steel, p.x - f.z * side, RAIL_Y - 0.106, p.z + f.x * side, 2.87, 0.212, 0.17, yaw)
       }
     }
   }

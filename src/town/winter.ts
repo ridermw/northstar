@@ -128,6 +128,9 @@ export class Winter {
   // The moon is high in the north-west. A second, wider penumbra reaches
   // across the snow towards the water, independent of the house's rotation.
   moonShadow(f: Frame, width: number, depth: number, height: number) {
+    width *= f.k
+    depth *= f.k
+    height *= f.k
     const c = Math.abs(Math.cos(f.yaw)), s = Math.abs(Math.sin(f.yaw))
     const w = c * width + s * depth, d = c * depth + s * width
     this.shadow.add(0x111f38, f.x + height * 0.38, 0.026, f.z + height * 0.22,
@@ -163,7 +166,7 @@ export class Winter {
     const phase = this.random(), size = 0.78 + this.random() * 0.48
     // The billboard shader reads phase and size from the two scale channels.
     for (let i = 0; i < 13; i++) {
-      this.smoke.add(0xffffff, f.x, f.y + height, f.z, (phase + i) / 13, size, 1)
+      this.smoke.add(0xffffff, f.x, f.y + height * f.k, f.z, (phase + i) / 13, size, 1)
     }
   }
 }

@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {randomStream} from '../town/layout.ts'
+import { bridgeCross } from '../railway/route.ts'
 
 // Bake twig clusters into one cutout. Three crossed faces per spruce keep
 // the silhouettes crisp in the flyover without modelling individual needles.
@@ -49,6 +50,12 @@ export function makePines(trees: Pine[], seed:number) {
   for(const [i,{x,y,z,h}] of trees.entries()) {
     const width=h*(.4+random()*.25), angle=random()*Math.PI
     tint.setScalar(.16+.32*random())
+    if(z>228 && z<352 && x> -105 && x<121) {
+      const d=Math.abs(bridgeCross(x,z))
+      // Patches of moonlight reach the exposed tips above the ravine.
+      const patch=.5+.5*Math.sin(x*.31+.53*Math.cos(z*.7))
+      tint.multiplyScalar(1+(.32+.47*patch)*(1-T.MathUtils.smoothstep(d,12,29)))
+    }
     for(let j=0;j<3;j++) {
       temp.position.set(x,y-.82,z)
       temp.scale.set(width,h*(1-.06*j)+.82,1)

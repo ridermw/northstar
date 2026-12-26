@@ -18,8 +18,8 @@ export const stepsToPier = [path[7],[123.5,225.7,3.27],[119.5,226.2,.53],[116.3,
 
 // The lower storehouses stand on their own cribs below the cliff path.
 export const fishRow = [
-  [94.2,205.2,-3.25,.66,-.38], [99.5,215.1,-4.61,.8,-.72],
-  [110.2,223.7,-3.87,.61,-.29], [126.3,235.8,-4.16,.94,-.55],
+  [94.2,205.2,-3.25,.54,-.38], [99.5,215.1,-4.61,.65,-.72],
+  [110.2,223.7,-3.87,.51,-.29], [126.3,235.8,-4.16,.73,-.55],
 ]
 
 // Lowest deck elevation intersecting the horizontal footprint of a boulder.

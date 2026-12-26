@@ -6,6 +6,32 @@ import { trainPose } from './route.ts'
 import { STACK_X, STACK_Y } from './train.ts'
 import { tour } from '../director/tour.ts'
 
+test('the silver trail lifts over the coaches without forming a solid bank at the crossing', () => {
+  const root = new Group(), camera = new PerspectiveCamera(36, 16 / 9)
+  const update = buildEffects(root, new Group(), camera, 1225)
+  const { position, color } = root.getObjectByName('Chimney exhaust').geometry.attributes
+  const point = new Vector3(), opposite = new Vector3()
+  for (const time of [0, 5, 10, 13, 15, 16, 17, 18]) {
+    tour(camera, time)
+    update(time)
+    const { position: engine, forward } = trainPose(time)
+    let height = 0, opacity = 0, count = 0
+    for (let i = 0; i < position.count; i += 8) {
+      point.fromBufferAttribute(position, i).lerp(opposite.fromBufferAttribute(position, i + 2), 0.5).sub(engine)
+      const behind = STACK_X - point.dot(forward)
+      if (behind < 20 || behind > 60) continue
+      const alpha = color.getW(i)
+      assert.ok(alpha >= 0 && alpha <= 1)
+      height += (point.y - STACK_Y) * alpha
+      opacity += alpha
+      count++
+    }
+    assert.ok(count > 30)
+    if (time <= 5) assert.ok(height / opacity > 9.25, `low plume at ${time}s`)
+    if (time >= 13) assert.ok(opacity / count < 0.05, `thick crossing haze at ${time}s`)
+  }
+})
+
 test('each visible puff clears the stack as the engine moves, including at the station', () => {
   const root = new Group(), camera = new PerspectiveCamera(36, 16 / 9)
   const update = buildEffects(root, new Group(), camera, 1225)

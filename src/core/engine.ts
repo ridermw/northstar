@@ -3,7 +3,7 @@ import { createClock, createFrame } from './clock.ts'
 import { SEED } from './config.ts'
 import { createFinish } from './finish.ts'
 import { createCulledDraw } from './instances.ts'
-import { createBridgePrewarm } from './prewarm.ts'
+import { createSurfacePrewarm } from './prewarm.ts'
 import type { Context, Part } from './types'
 
 // Even a same-aspect resize can clear the canvas without changing the lens.
@@ -30,7 +30,7 @@ export function resize({ renderer, camera }: Context, width: number, height: num
 export function run(ctx: Context, world: Part, onError: (error: unknown) => void, params?: URLSearchParams) {
   const { renderer, scene, camera } = ctx
   const finish = params && createFinish(renderer, params)
-  let prewarm = params?.get('quality') === 'low' ? undefined : createBridgePrewarm(renderer)
+  let prewarm = params?.get('quality') === 'low' ? undefined : createSurfacePrewarm(renderer)
   let frame = createFrame(ctx.clock, world)
   const page = renderer.domElement?.ownerDocument
   const rebase = () => { frame = createFrame(ctx.clock, world) }

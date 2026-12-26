@@ -69,8 +69,17 @@ export function townLots(seed: number) {
     }
   }
   // Leave a shallow forecourt north of the square for the market stalls.
-  return lots.filter(lot => clearOfInlet(lot) &&
+  const kept = lots.filter(lot => clearOfInlet(lot) &&
     (lot.z > 0 || Math.hypot(Math.abs(lot.x) - lot.halfX, Math.abs(lot.z) - lot.halfZ) >= 56))
+  // Every plot keeps its address. The house on it is built to a smaller scale,
+  // most of all towards the water, and the freed ground goes to infill.
+  return kept.map(lot => {
+    const scale = (lot.z > 0 ? 0.74 : 0.8) + 0.13 * frontage()
+    const w = lot.w * scale, d = lot.d * scale
+    const c = Math.abs(Math.cos(lot.yaw)), s = Math.abs(Math.sin(lot.yaw))
+    return { ...lot, w, d, scale,
+      halfX: (w / 2 + 1) * c + (d / 2 + 1.4) * s, halfZ: (w / 2 + 1) * s + (d / 2 + 1.4) * c }
+  })
 }
 
 // Street lamps stand at the edge of the two long lanes and in the gaps between
@@ -121,6 +130,7 @@ export function marketLots(houses: Footprint[]) {
 }
 
 type House = ReturnType<typeof townLots>[number]
+// A wing without hosts is a free-standing infill cottage.
 type Annex = Footprint & { hosts: House[] }
 
 // Party walls overlap their host by a few decimetres to close the joint even
@@ -159,6 +169,18 @@ export function annexLots(houses: House[], seed: number) {
     if (depth < 4.8) continue
     place({ x: a.x + (random() - 0.5) * 1.6, z: start + depth / 2,
       halfX: Math.min(a.w / 2 - 0.4, 3.1 + random() * 1.3), halfZ: depth / 2, hosts: [a.host] })
+  }
+  // Cottages, sheds and back-lane workshops settle into whatever is left.
+  const infill = randomStream(seed + 1733)
+  for (let i = 0, built = 0; i < 6000 && built < 112; i++) {
+    const x = (infill() - 0.5) * 340, z = -108 + infill() * 212
+    const across = infill() < 0.5
+    const long = 2.9 + infill() * 1.1, short = 2.2 + infill() * 0.7
+    const lot = { x, z, halfX: across ? long : short, halfZ: across ? short : long }
+    if (Math.hypot(x, z) < 68 || (z < 0 && infill() < 0.45)) continue
+    const before = wings.length
+    place({ ...lot, hosts: [] })
+    built += wings.length - before
   }
   return wings
 }

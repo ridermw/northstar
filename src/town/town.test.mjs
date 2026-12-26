@@ -282,3 +282,37 @@ test('a fifth to a third of the town windows are unlit, without emptying the squ
   assert.ok(share(square) < share(back) - 0.1, `${share(square)} square, ${share(back)} back`)
   town.dispose()
 })
+
+test('hearth light warms opaque town surfaces without scene lights or extra draws', () => {
+  const scene = new Scene()
+  const town = createTown({ scene, seed: 1225, renderer: { domElement: { height: 1080 } } })
+  const { children } = scene.children[0]
+  assert.ok(!children.some(o => o.isLight))
+  const warmed = new Set(children.map(o => o.material).filter(m => m.customProgramCacheKey().startsWith('town-hearth|')))
+  assert.ok(warmed.size >= 4, `${warmed.size} warmed materials`)
+  for (const material of warmed) {
+    assert.equal(material.alphaTest, 0)
+    const { vertexShader, fragmentShader } = ShaderLib.lambert
+    const shader = { uniforms: {}, vertexShader, fragmentShader }
+    material.onBeforeCompile(shader, {})
+    assert.match(shader.vertexShader, /hearthAt = /)
+    assert.match(shader.fragmentShader, /totalEmissiveRadiance \+= diffuseColor\.rgb \* hearth\(\)/)
+  }
+  town.dispose()
+})
+
+test('ordinary houses are built small and infill stands on its own ground', () => {
+  for (const seed of [0, 1, 1225, 65535]) {
+    const houses = townLots(seed), wings = annexLots(houses, seed)
+    const mean = list => list.reduce((sum, h) => sum + h.scale, 0) / list.length
+    assert.ok(houses.every(h => h.scale >= 0.74 && h.scale <= 0.93))
+    assert.ok(mean(houses.filter(h => h.z > 0)) < mean(houses.filter(h => h.z < 0)) - 0.03)
+    const infill = wings.filter(w => !w.hosts.length)
+    assert.ok(infill.length >= 70, `${infill.length} cottages`)
+    const others = [hall, chapel, ...houses, ...marketLots(houses), ...wings.filter(w => w.hosts.length)]
+    for (const [i, lot] of infill.entries()) {
+      assert.ok(clearOfInlet(lot) && clearOfRoutes(lot))
+      assert.ok(![...others, ...infill.slice(i + 1)].some(other => overlaps(lot, other)))
+    }
+  }
+})
